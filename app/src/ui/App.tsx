@@ -82,8 +82,6 @@ import {
   specOf,
   startsOpen,
 } from '../model/component-spec.ts';
-import { changeoverPositions, groupIdsWith, linkedProtection } from '../sim/apparatus.ts';
-import type { ProtectionStates } from '../sim/apparatus.ts';
 import type { Point } from '../editor/pins.ts';
 import { Canvas } from './Canvas.tsx';
 import { ComponentInsertionBar, type ComponentInsertionBarHandle } from './ComponentInsertionBar.tsx';
@@ -120,14 +118,20 @@ import { blankDocument } from '../format/blank.ts';
 import { DEFAULT_FILE_NAME, cadFileName, isMixoFileName } from '../format/filename.ts';
 import { buildVerifiedDocumentBytes } from '../format/mixo-revision.ts';
 import { canAttemptOpen, inspectTextForOpen } from './mixo-open.ts';
-import { circuitFrom } from '../sim/circuit.ts';
-import { detectFaults, type SimulationFault } from '../sim/faults.ts';
+import {
+  buildCircuit,
+  changeoverPositions,
+  currentFlow,
+  groupIdsWith,
+  isProtectionCode,
+  linkedProtection,
+  motorDirections,
+  runSimulation,
+  visualStatesOf,
+  type ProtectionStates,
+  type SimulationFault,
+} from '../engine/index.ts';
 import { faultFinding } from './fault-avisos.ts';
-import { simulate } from '../sim/solver.ts';
-import { motorDirections } from '../sim/direction.ts';
-import { currentFlow } from '../sim/flow.ts';
-import { visualStatesOf } from '../sim/visual.ts';
-import { isProtectionCode } from '../sim/netlist.ts';
 import {
   checkComponentBinding,
   downloadSidecar,
@@ -1064,8 +1068,8 @@ export function App(): JSX.Element {
       if (!isProtectionCode(rec.code)) continue;
       if (protectionStateOf(rec.code, protectionStates[apparatusKey(rec)]) === 'open') open.add(rec.id);
     }
-    return circuitFrom(project.records, { openRecords: open, network });
-  }, [project, protectionStates, network]);
+    return buildCircuit({ records: project.records, openRecords: open });
+  }, [project, protectionStates]);
 
   /**
    * Posición de cada conmutador. Un conmutador que comparte designador con una
@@ -1094,8 +1098,9 @@ export function App(): JSX.Element {
    * render no muta nada y el lienzo no se queda un paso atrás.
    *
    * Las dependencias son exactamente lo que el callback lee: `running`, `built`,
-   * `pressed`, `positions` y `tick`. Sin `positions`, accionar un conmutador (o
-   * el auxiliar de una protección) no llegaba al solver hasta el tick siguiente.
+   * `pressed`, `positions`, `tick` y `project`. Sin `positions`, accionar un
+   * conmutador (o el auxiliar de una protección) no llegaba al solver hasta el
+   * tick siguiente.
    */
   const step = useMemo(() => {
     if (!running || !built) return null;
@@ -1125,16 +1130,22 @@ export function App(): JSX.Element {
       if (d.timer && timers.get(d.part)?.onReady) timerReady.add(Number(d.id.split(':')[0]));
     }
 
-    const state = simulate(built.circuit, {
-      pressed,
-      initialEnergized: lastEnergized.current,
-      timers,
-      latched: lastEnergized.current,
-      changeovers: new Map(Object.entries(positions)),
+    const outcome = runSimulation({
+      records: project?.records ?? [],
+      built,
+      inputs: {
+        pressed: [...pressed],
+        protections: {},
+        changeovers: Object.fromEntries(Object.entries(positions)),
+        timers: Object.fromEntries([...timers.entries()]),
+        latched: [...lastEnergized.current],
+        reset: [],
+        initialEnergized: [...lastEnergized.current],
+        maxIterations: undefined,
+      },
     });
-    const fault = detectFaults(built.netlist, state);
-    return { state, timerReady, fault };
-  }, [running, built, pressed, positions, tick]);
+    return { state: outcome.state, timerReady, fault: outcome.fault };
+  }, [running, built, pressed, positions, tick, project]);
 
   const simulation = step === null ? null : step.state;
   const timerReady = step === null ? NO_TIMER_READY : step.timerReady;
