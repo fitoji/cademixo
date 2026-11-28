@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-03T09:25:00.000Z",
-  "title": "Design System: Electro-Simulador",
+  "generatedAt": "2026-11-27T17:03:27.279Z",
+  "title": "Design System: cadeMixo",
   "extensions": {
     "colorMeta": {
       "plano-bg": {
@@ -235,7 +235,7 @@
       "kind": "nav",
       "refersTo": "chrome-header",
       "description": "Header de 46px y footer de 26px: las dos cotas que fijan la densidad.",
-      "html": "<div class=\"ds-frame\"><header class=\"ds-chrome-header\"><strong class=\"ds-wordmark\">Electro-Simulador</strong><span class=\"ds-version\">v0.3</span></header><div class=\"ds-frame-body\">lienzo</div><footer class=\"ds-chrome-footer\"><span>arranque-paro-motor-3f.cad</span><span>43 registros</span><span>541%</span></footer></div>",
+      "html": "<div class=\"ds-frame\"><header class=\"ds-chrome-header\"><strong class=\"ds-wordmark\">cadeMixo</strong><span class=\"ds-version\">v0.3</span></header><div class=\"ds-frame-body\">lienzo</div><footer class=\"ds-chrome-footer\"><span>arranque-paro-motor-3f.cad</span><span>43 registros</span><span>541%</span></footer></div>",
       "css": ".ds-frame{display:flex;flex-direction:column;height:220px;background:var(--background);border-radius:7px;overflow:hidden}.ds-chrome-header{display:flex;align-items:baseline;gap:6px;height:46px;padding:0 12px;background:var(--card);border-bottom:1px solid var(--border);box-shadow:0 1px 2px rgb(0 0 0/.5),0 4px 12px rgb(0 0 0/.35);color:var(--foreground)}.ds-wordmark{font:600 13.5px/1.45 -apple-system,system-ui,sans-serif;letter-spacing:-.01em}.ds-version{font:400 10.5px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted-foreground)}.ds-frame-body{flex:1;display:grid;place-items:center;color:var(--muted-foreground);font:400 11px/16px ui-monospace,SFMono-Regular,Menlo,monospace}.ds-chrome-footer{display:flex;align-items:center;gap:14px;height:26px;padding:0 12px;background:var(--card);border-top:1px solid var(--border);box-shadow:0 -1px 2px rgb(0 0 0/.5),0 -4px 12px rgb(0 0 0/.35);color:var(--muted-foreground);font:400 11px/16px ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums}"
     }
   ],
