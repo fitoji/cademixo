@@ -42,7 +42,7 @@ abrir/guardar   ver/dibujar  editar      simular      producto
 
 ### Dónde estamos
 
-Fecha: 2026-11-27 · rama `main` · v0.13.0
+Fecha: 2026-11-28 · rama `motor-frontera` · v0.13.0
 
 **Hecho**
 - ✅ Parser `.cade`/`.cad` con round-trip byte a byte (107 tests, 3 archivos reales).
@@ -59,6 +59,7 @@ Fecha: 2026-11-27 · rama `main` · v0.13.0
 - ✅ Extracción de netlist: aparatos agrupados por designador, redes por proyección.
 - ✅ **Barra de inserción de componentes**: teclear desde el lienzo, recorrer variantes con flechas, `Enter` prepara y el clic en el lienzo coloca. Misma búsqueda, catálogo y orden que la paleta. Flotante, arrastrable, acoplable al borde inferior y minimizable.
 - ✅ Dos mundos visuales (clásico y moderno) con modo día/noche y preferencias persistidas.
+- ✅ **Frontera React ↔ motor**: contrato v1 serializable, runtime TypeScript y fachada; la UI ya no importa solver/netlist.
 
 **En curso (Fase 5)**
 - 🟡 Empaquetado de escritorio (macOS y Windows): hoy se usa `pnpm dev` / `pnpm build`; todavía no hay configuración Tauri.
@@ -72,6 +73,7 @@ Fecha: 2026-11-27 · rama `main` · v0.13.0
 **Siguiente**
 1. Fase 5: empaquetar la app para macOS y Windows.
 2. Corregir los tres fallos E2E preexistentes documentados y ampliar la cobertura de la barra de inserción.
+3. Prototipo Rust que pase la misma suite de conformidad del contrato y decisión final de transporte (worker/WASM/IPC).
 
 Plan detallado con todas las tareas: [`odd/tasks/simuelectro.md`](odd/tasks/simuelectro.md).
 
@@ -80,6 +82,7 @@ Plan detallado con todas las tareas: [`odd/tasks/simuelectro.md`](odd/tasks/simu
 - **TypeScript** ejecutado por Node 24 sin build (type stripping nativo) en el núcleo; tests con `node:test` y sin dependencias.
 - **Vite + React + SVG** para la UI, con **Tailwind**, **shadcn/ui** y **UI SDK** en los componentes interactivos.
 - **Playwright** para pruebas E2E en Chrome.
+- **Contrato de motor v1** en `app/src/engine/`: DTOs serializables, puerto, runtime TypeScript y fachada; preparado para una implementación Rust futura sin cambiar la UI.
 - A futuro: **Tauri** para el binario de escritorio (macOS y Windows).
 
 ## Uso
@@ -125,21 +128,102 @@ app/
   src/ui/ComponentInsertionBar.tsx  barra flotante/acople con UI SDK Command
   src/ui/insertion-matches.ts       paridad de búsqueda con la paleta
   src/ui/symbol-presentation.ts     etiquetas y tonos compartidos de familia
+  src/engine/types.ts      contrato v1: DTOs, comandos y errores
+  src/engine/port.ts       puerto Engine del runtime
+  src/engine/runtime.ts    TypeScriptEngine: load/simulate y revisiones
+  src/engine/facade.ts     fachada y builders de solicitudes
+  src/engine/index.ts      única entrada de la UI al motor
   src/report.ts            CLI de inventario
   test/                    tests y fixtures reales
   e2e/                     pruebas de navegador (Playwright)
 docs/cade-format.md        gramática del formato, verificado vs. hipótesis
 docs/plan-barra-insercion.md  especificación de la barra de inserción
+docs/plan-frontera-react-motor-rust.md  especificación de la frontera con el motor
+docs/adr-frontera-react-motor-rust.md  ADR del contrato y transporte aplazado
 odd/tasks/                 plan de construcción por fases
+odd/tasks/frontera-react-motor-rust.md  seguimiento de la fase cerrada
+graphify-out/              grafo de conocimiento (generado, no versionado)
+  graph.html               visualización interactiva
+  GRAPH_REPORT.md          comunidades, hubs y preguntas sugeridas
+  graph.json               grafo completo para consultas
 ```
+
+## Grafo de conocimiento (Graphify)
+
+El proyecto mantiene un grafo consultable que cruza el código con la documentación de diseño: permite responder preguntas de arquitectura y rastrear decisiones sin releer archivos. Se genera con [Graphify](https://github.com/Graphify-Labs/graphify) y vive en `graphify-out/`.
+
+### Instalación
+
+Requiere Python 3.11.5–3.14 y `uv`. El paquete de PyPI es `graphifyy` (doble `y`); el comando es `graphify`.
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+uv tool install graphifyy
+graphify install --platform opencode   # skill /graphify y plugin en ~/.config/opencode/
+```
+
+La extracción de código es local con tree-sitter: no usa LLM ni API key. La pasada semántica sobre documentación la ejecuta el propio asistente, así que tampoco requiere credenciales.
+
+### Cómo se construyó el grafo actual
+
+1. Extracción AST de 308 archivos de código: 2.133 nodos y 6.769 aristas vinculadas a código.
+2. Extracción semántica de 80 archivos Markdown (`docs/`, `odd/tasks/`, `plans/`): 355 nodos, 323 aristas y 12 hyperedges. Se excluyeron las bitmaps de reverse engineering y los assets de skills de terceros por coste y ruido; `tools/` (Ghidra) y `data/` (binario propietario) quedan fuera por `.gitignore`.
+3. Pase puente con 94 aristas explícitas docs ↔ código (8 `EXTRACTED`, 86 `INFERRED`). Quedan en la caché para sobrevivir a actualizaciones incrementales.
+4. Resultado: 2.712 nodos, 7.406 aristas y 152 comunidades.
+
+Actualizado el 2026-11-28 con `graphify update .`: se re-extrajo el código (incluida la nueva frontera `app/src/engine/`) y se conservó la capa semántica de documentación de la corrida anterior.
+
+Cada arista marca su confianza: `EXTRACTED` si está explícita en la fuente, `INFERRED` si fue deducida. Por ejemplo, `graphify path docs_cade_format_formato_cade app_src_format_cade` resuelve en un salto `EXTRACTED` entre la spec del formato y `app/src/format/cade.ts`.
+
+### Uso
+
+Desde el asistente:
+
+```
+/graphify query "cómo se preservan los registros opacos"
+/graphify path "Formato .cade" "parse()"
+/graphify explain "CadeRecordModel"
+```
+
+Desde la terminal:
+
+```bash
+graphify god-nodes                                        # nodos más conectados
+graphify path docs_cade_format_formato_cade app_src_format_cade
+graphify explain app_src_format_cade_parse
+graphify update .                                         # re-extrae código tras cambios, sin coste
+graphify export html                                      # regenera graph.html
+```
+
+Salidas en `graphify-out/`:
+
+- `graph.html`: grafo interactivo; se abre en el browser y permite clickear nodos, filtrar y buscar.
+- `GRAPH_REPORT.md`: comunidades, hubs, conexiones sorprendentes y preguntas sugeridas.
+- `graph.json`: grafo completo para consultas programáticas o integraciones.
+
+### Limitaciones conocidas
+
+- El health check ya no reporta aristas colgantes ni colapsadas; quedan 4 self-loops del lado AST.
+- `GRAPH_REPORT.md` informa 308 archivos en el corpus, de los cuales solo 80 `.md` tienen extracción semántica; el resto entra por AST.
+- `graphify-out/` no está versionado: compartir el reporte o el HTML es decisión del equipo.
 
 ## Barra de inserción de componentes
 
 Con el lienzo enfocado, teclear un nombre o código abre la barra con el primer carácter ya incluido. Las flechas recorren las variantes, `Enter` prepara el símbolo y el clic en el lienzo lo coloca; confirmar en la barra nunca inserta por sí solo. Usa el mismo motor, catálogo y orden que la paleta, que sigue disponible.
 
+Por defecto se muestran todos los componentes de la librería, incluidos los que CADe_SIMU no ofrece en su menú (`8016`, `8017`, `8018`). Si querés limitarte a los códigos extraídos del binario, activá **Ver → Solo componentes CADe_SIMU**.
+
 La barra es flotante: se arrastra desde el tirador, se mueve con flechas (con `Mayús`, pasos grandes), `Inicio` la centra y el botón de esquina la fija a todo el ancho o la separa. Soltarla cerca del borde inferior también la acopla como franja fija, reservando su altura en el editor. El botón `-` la pliega a una pastilla con solo `Insertar:` y el `+` la restaura. La transición respeta `prefers-reduced-motion`.
 
 Especificación: [`docs/plan-barra-insercion.md`](docs/plan-barra-insercion.md). Seguimiento: [`odd/tasks/component-insertion-bar.md`](odd/tasks/component-insertion-bar.md).
+
+## Frontera React ↔ motor de simulación
+
+El motor quedó detrás de un contrato serializable versionado (`protocolVersion: 1`) con comandos `load`/`simulate`, `requestId`, `projectRevision` y errores discriminados. `app/src/engine/` contiene el puerto, el runtime TypeScript y la fachada; `app/src/ui/App.tsx` consume solo esa entrada y ya no construye el circuito ni llama al solver directamente.
+
+La semántica eléctrica, el determinismo, los resultados y los diagnósticos son responsabilidad del motor. El editor conserva la edición geométrica y el formato; la aplicación traduce el modelo persistido a DTOs y adapta las respuestas; la UI solo invoca casos de uso y pinta resultados. El contrato no expone `Network`, `Map` ni estructuras internas del solver.
+
+Esta fase no cambió el formato de archivo, el comportamiento eléctrico ni el transporte. El prototipo Rust y la elección de transporte (worker/WASM/IPC) quedan para después: [ADR de la frontera](docs/adr-frontera-react-motor-rust.md) y [plan original](docs/plan-frontera-react-motor-rust.md).
 
 ## Informes y auditorías
 
