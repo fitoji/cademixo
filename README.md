@@ -166,10 +166,10 @@ La extracción de código es local con tree-sitter: no usa LLM ni API key. La pa
 
 ### Cómo se construyó el grafo actual
 
-1. Extracción AST de 308 archivos de código: 2.133 nodos y 6.769 aristas vinculadas a código.
+1. Extracción AST de 307 archivos de código: 2.132 nodos y 6.762 aristas vinculadas a código.
 2. Extracción semántica de 80 archivos Markdown (`docs/`, `odd/tasks/`, `plans/`): 355 nodos, 323 aristas y 12 hyperedges. Se excluyeron las bitmaps de reverse engineering y los assets de skills de terceros por coste y ruido; `tools/` (Ghidra) y `data/` (binario propietario) quedan fuera por `.gitignore`.
 3. Pase puente con 94 aristas explícitas docs ↔ código (8 `EXTRACTED`, 86 `INFERRED`). Quedan en la caché para sobrevivir a actualizaciones incrementales.
-4. Resultado: 2.712 nodos, 7.406 aristas y 152 comunidades.
+4. Resultado: 2.711 nodos, 7.399 aristas y 145 comunidades.
 
 Actualizado el 2026-11-28 con `graphify update .`: se re-extrajo el código (incluida la nueva frontera `app/src/engine/`) y se conservó la capa semántica de documentación de la corrida anterior.
 
@@ -204,7 +204,7 @@ Salidas en `graphify-out/`:
 ### Limitaciones conocidas
 
 - El health check ya no reporta aristas colgantes ni colapsadas; quedan 4 self-loops del lado AST.
-- `GRAPH_REPORT.md` informa 308 archivos en el corpus, de los cuales solo 80 `.md` tienen extracción semántica; el resto entra por AST.
+- `GRAPH_REPORT.md` informa 307 archivos en el corpus, de los cuales solo 80 `.md` tienen extracción semántica; el resto entra por AST.
 - `graphify-out/` no está versionado: compartir el reporte o el HTML es decisión del equipo.
 
 ## Barra de inserción de componentes
