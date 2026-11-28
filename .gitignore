@@ -26,3 +26,12 @@ docs/engram/store/
 
 # Local AI runtime state
 .atl/
+
+# Graphify incremental cache: local paths and timestamps. Only the portable
+# graph.json, graph.html and GRAPH_REPORT.md are versioned.
+graphify-out/.graphify_*
+graphify-out/cache/
+graphify-out/manifest.json
+
+# Local impeccable hook cache (absolute paths); the detector config is versioned.
+.impeccable/hook.cache.json

@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "arial",
+        "createdAt": "2026-11-27T17:03:04.635Z",
+        "reason": "Project design system: app/DESIGN.md specifies Arial for CADe_SIMU designators."
+      }
+    ]
+  }
+}
