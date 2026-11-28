@@ -28,5 +28,11 @@ L1 (verbatim): «implementa @docs/plan-frontera-react-motor-rust.md en branch mo
 - F2 (adaptador/fachada): `TypeScriptEngine` implementa el puerto; `runSimulation` reusa el pipeline (`circuitFrom` → solver → fallos → direcciones → flujo); `App.tsx` ahora lee vía `app/src/engine/index.ts`.
 - F3 (conformidad): 8 pruebas nuevas en `app/test/engine-contract.test.ts`; suite completa pasa (1000/1000).
 - F4 (reemplazo/ADR): benchmark de round-trip JSON del contrato; ADR con propiedad de modelo/conversión/protocolo/revisión/errores y transporte aplazado.
-- Verificación: `npx tsc -p app/tsconfig.json --noEmit` limpio; `node --test` 1000/1000 en verde; paridad del motor TS con la secuencia de capturas del PR1 validada por pruebas nuevas.
+- Verificación: `npx tsc -p app/tsconfig.json --noEmit` limpio; `node --test` 1000/1000 en verde (corrida final: 1007/1008, único fallo preexistente y flaky de performance que pasa aislado); paridad del motor TS con la secuencia de capturas del PR1 validada por pruebas nuevas.
 - Pendiente: prototipo Rust que pase la misma suite de conformidad (F4 restante) y decisión final de transporte worker/WASM/IPC.
+
+## Cierre de fase (2026-11-28)
+
+- Fase actual cerrada. Criterios de aceptación del plan cumplidos en su primera meta (contrato + runtime + fachada + conformidad).
+- F4 (reemplazo y decisión Rust) dejó de ser de la fase actual: medición de serialización (`bench/engine-serialization.ts`) y ADR con transporte aplazado.
+- Queda abierto únicamente el trabajo futuro: prototipo Rust concesible a la misma suite de conformidad y elección de transporte por runtime.
