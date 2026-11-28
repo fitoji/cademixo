@@ -185,6 +185,12 @@ horizontal. Para A4 vertical y A3 se dibuja el marco de página y el contorno
 - Geometría exacta del cajetín por formato en CADe: la medición preliminar de
   A3 muestra un bloque más ancho que los 207 mm del binario. La app conserva
   207 y lo achica sólo cuando no entra; falta la tabla exacta por formato.
+  Revisión del binario (REA/Ghidra): las seis llamadas al dibujante del cajetín
+  (`0x40eccb`, `0x40ecf5`, `0x40fa2b`, `0x4107dc`, `0x411590`, `0x412354`,
+  vía el thunk `0x401843` a `FUN_00854d30`) empujan siempre las mismas parejas
+  de constantes (`297/24`, `195/126`, `294/258`, `X-39/Y-210`) y se discriminan
+  por cajetín (`doc+0x90`) y formato (`doc+0x88`), sin una tabla de ancho por
+  formato. No hay evidencia de binario para escalar el bloque en A3.
 - Diferencia exacta entre A3 Formato 1 y A3 Formato 2 (misma página; cambia la
   hoja).
 - Multi-hoja: el formato vive en el trailer de cada hoja; hoy el parser toma el
