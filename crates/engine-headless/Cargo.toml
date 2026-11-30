@@ -1,0 +1,12 @@
+[package]
+name = "engine-headless"
+version = "0.1.0"
+edition = "2021"
+description = "Motor headless del electro-simulador: prototipo de paridad con TypeScript (Plan 007)"
+
+[dependencies]
+serde_json = "1"
+
+[[bin]]
+name = "engine-headless"
+path = "src/main.rs"
