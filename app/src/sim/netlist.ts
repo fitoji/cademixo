@@ -22,6 +22,7 @@ import { apparatusKey } from '../model/project.ts';
 import { specOf } from '../model/component-spec.ts';
 import { attachPoints } from '../editor/pins.ts';
 import { buildNetwork, netKey, type NetNode, type NetSegment, type Network } from '../editor/network.ts';
+import { timeSim } from '../editor/perf.ts';
 
 export type DeviceKind =
   | 'coil'
@@ -175,7 +176,11 @@ class UnionFind {
   }
 }
 
-export function buildNetlist(records: CadeRecordModel[], network: Network = buildNetwork(records)): Netlist {
+export function buildNetlist(records: CadeRecordModel[], network: Network = buildNetwork(records, 'sim:netlist')): Netlist {
+  return timeSim('netlist', () => buildNetlistBody(records, network));
+}
+
+function buildNetlistBody(records: CadeRecordModel[], network: Network): Netlist {
   const pins = attachPoints(records);
   const uf = new UnionFind();
 

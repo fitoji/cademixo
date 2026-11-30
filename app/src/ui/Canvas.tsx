@@ -324,7 +324,7 @@ export function Canvas(props: Props): JSX.Element {
   );
 
   const pins = useMemo(() => attachPoints(records), [records]);
-  const network = useMemo(() => buildNetwork(records), [records]);
+  const network = useMemo(() => buildNetwork(records, 'canvas'), [records]);
   const cableMode = useSyncExternalStore(subscribeSettings, getSettings, getSettings).cableHandling;
   // Preview del gesto de mover: se dibuja desde acá y no toca el documento.
   const [movePreview, setMovePreview] = useState<{ dx: number; dy: number } | null>(null);

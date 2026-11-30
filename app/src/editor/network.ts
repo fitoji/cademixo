@@ -21,6 +21,7 @@
 
 import { boundsOf, wirePoints, type CadeRecordModel } from '../model/project.ts';
 import { attachPoints, type Point } from './pins.ts';
+import { timeNetwork } from './perf.ts';
 
 /** Índice de geometría donde vive el número de cable. */
 export const CABLE_NUMBER_INDEX = 21;
@@ -114,7 +115,11 @@ if (typeof window !== 'undefined') {
   (window as unknown as { __networkStats?: typeof networkStats }).__networkStats = networkStats;
 }
 
-export function buildNetwork(records: CadeRecordModel[]): Network {
+export function buildNetwork(records: CadeRecordModel[], label = 'otro'): Network {
+  return timeNetwork(label, () => buildNetworkBody(records));
+}
+
+function buildNetworkBody(records: CadeRecordModel[]): Network {
   networkStats.builds += 1;
   const segments = new Map<number, NetSegment>();
   const cables = new Map<string, number[]>();

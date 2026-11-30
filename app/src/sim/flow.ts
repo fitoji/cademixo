@@ -43,7 +43,7 @@ export interface CurrentFlow {
 }
 
 export function currentFlow(records: CadeRecordModel[], built: BuiltCircuit, state: SimState): CurrentFlow {
-  const network = buildNetwork(records);
+  const network = buildNetwork(records, 'sim:flow');
   const sheetOf = new Map<number, number>();
   for (const rec of records) sheetOf.set(rec.id, rec.sheet);
 

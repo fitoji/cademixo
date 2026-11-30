@@ -151,10 +151,10 @@ function pruneDeadStubs(
   before: CadeRecordModel[],
   text: string,
   protectPoints: Point[],
-  beforeNet: Network = buildNetwork(before),
+  beforeNet: Network = buildNetwork(before, 'poda-antes'),
 ): { text: string; net: Network | null } {
   const afterProject = buildProject(parse(text));
-  const afterNet = buildNetwork(afterProject.records);
+  const afterNet = buildNetwork(afterProject.records, 'poda-despues');
   // Las claves llevan la hoja adelante (`0|42,486`); acá se comparan por
   // coordenada, que es lo que el usuario mueve.
   const protect = new Set(protectPoints.map((p) => `${p.x},${p.y}`));
@@ -199,7 +199,7 @@ function pruneOrphanJunctions(
   after?: { text: string; net: Network | null },
 ): { text: string; net: Network | null } {
   const afterProject = buildProject(parse(text));
-  const afterNet = after?.text === text && after.net !== null ? after.net : buildNetwork(afterProject.records);
+  const afterNet = after?.text === text && after.net !== null ? after.net : buildNetwork(afterProject.records, 'poda-despues');
   const dead = new Set<number>();
 
   for (const j of afterNet.junctionPoints) {
@@ -237,7 +237,7 @@ function pruneEdits(
   protectPoints: Point[],
   between: (draft: string) => string = (draft) => draft,
 ): { text: string; net: Network | null } {
-  const beforeNet = buildNetwork(before);
+  const beforeNet = buildNetwork(before, 'poda-antes');
   const dead = pruneDeadStubs(before, text, protectPoints, beforeNet);
   const next = between(dead.text);
   return pruneOrphanJunctions(before, next, beforeNet, dead.net !== null && dead.text === next ? dead : undefined);
@@ -491,7 +491,7 @@ function moveSelectionOrthogonal(
 
   let text = serializeCableProposal(project, plan.proposal);
   let candidate = buildProject(parse(text));
-  let candidateNet = buildNetwork(candidate.records);
+  let candidateNet = buildNetwork(candidate.records, 'commit-ortogonal');
   let groups = connectionGroups(candidate.records, candidateNet);
   if (!groupsEqual(groups, ctx.groups)) {
     // La deformación local era geométricamente válida pero cambió las
@@ -501,7 +501,7 @@ function moveSelectionOrthogonal(
     plan = routed;
     text = serializeCableProposal(project, plan.proposal);
     candidate = buildProject(parse(text));
-    candidateNet = buildNetwork(candidate.records);
+    candidateNet = buildNetwork(candidate.records, 'commit-ortogonal');
     groups = connectionGroups(candidate.records, candidateNet);
     if (!groupsEqual(groups, ctx.groups)) {
       return { ok: false, state, reason: 'el movimiento cambia las conexiones de los bornes' };
@@ -823,7 +823,7 @@ export function setLampColor(state: EditorState, id: number, color: LampColor): 
  * "un cable", no como tres tramos sueltos.
  */
 export function selectCable(state: EditorState, segmentId: number): EditorState {
-  const network = buildNetwork(projectOf(state).records);
+  const network = buildNetwork(projectOf(state).records, 'seleccion');
   const ids = cableSegments(network, segmentId);
   return select(state, ids.length > 0 ? ids : [segmentId]);
 }
@@ -1012,7 +1012,7 @@ export function moveVertex(state: EditorState, from: Point, to: Point, sheet = 0
   // La selección tiene que seguir al cable: si no, después de mover un extremo
   // los handles quedan en los lugares viejos y el siguiente arrastre agarra
   // otra cosa. Se seleccionan todos los tramos del cable que toca el destino.
-  const net = buildNetwork(buildProject(parse(finalText)).records);
+  const net = buildNetwork(buildProject(parse(finalText)).records, 'vertice');
   const target = netKey(sheet, to.x, to.y);
   const cables = new Set<number>();
   const loose = new Set<number>();
@@ -1039,7 +1039,7 @@ function simplifyCollinear(text: string): string {
   let current = text;
   for (let guard = 0; guard < 64; guard++) {
     const project = buildProject(parse(current));
-    const net = buildNetwork(project.records);
+    const net = buildNetwork(project.records, 'simplificar');
     let merged = false;
 
     for (const node of net.nodes.values()) {
@@ -1278,7 +1278,7 @@ function teeJunctionRaws(
   if (!templateRaw) return [];
   const template = parseOne(templateRaw);
   if (!template) return [];
-  const existing = new Set(buildNetwork(project.records).junctionPoints.map((p) => `${p.x},${p.y}`));
+  const existing = new Set(buildNetwork(project.records, 'plantilla').junctionPoints.map((p) => `${p.x},${p.y}`));
   const raws: string[] = [];
   for (const point of points) {
     const key = `${point.x},${point.y}`;
@@ -1313,7 +1313,7 @@ function teeJunctionRaws(
  */
 export function moveSegment(state: EditorState, id: number, at: Point, to: Point, sheet = 0): EditorState {
   const project = projectOf(state);
-  const net = buildNetwork(project.records);
+  const net = buildNetwork(project.records, 'tramo');
   const path = wirePathsOf(net).find((p) => p.segmentIds.includes(id));
   if (!path) return state;
   const points = pathPoints(net, path);
