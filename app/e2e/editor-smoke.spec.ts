@@ -314,6 +314,61 @@ test('a canvas drag can be undone back to the original component position', asyn
   await expect(component).toHaveAttribute('transform', originalTransform ?? '');
 });
 
+test('un arrastre previsualiza antes de soltar y confirma una sola edición', async ({ page }) => {
+  await page.goto('/');
+
+  const target = await findDraggableComponent(page);
+  const originalTransform = await target.component.getAttribute('transform');
+  const undo = page.getByRole('button', { name: 'Deshacer' });
+  await expect(undo).toBeDisabled();
+
+  await page.mouse.move(target.x, target.y);
+  await page.mouse.down();
+  await page.mouse.move(target.x + 24, target.y + 18, { steps: 4 });
+
+  // El preview se ve antes de soltar y el documento sigue sin editar.
+  await expect(target.component).not.toHaveAttribute('transform', originalTransform ?? '');
+  await expect(undo).toBeDisabled();
+
+  await page.mouse.up();
+
+  // Soltar crea una sola edición: un deshacer vuelve al original y deja el
+  // historial vacío otra vez.
+  await expect(undo).toBeEnabled();
+  await undo.click();
+  await expect(target.component).toHaveAttribute('transform', originalTransform ?? '');
+  await expect(undo).toBeDisabled();
+});
+
+test('Escape y pointercancel limpian el preview sin editar el documento', async ({ page }) => {
+  await page.goto('/');
+
+  const canvas = page.getByRole('application', { name: /Lienzo del esquema/ });
+  const target = await findDraggableComponent(page);
+  const originalTransform = await target.component.getAttribute('transform');
+  const undo = page.getByRole('button', { name: 'Deshacer' });
+
+  // Escape a mitad del gesto: el preview desaparece y no hay edición.
+  await page.mouse.move(target.x, target.y);
+  await page.mouse.down();
+  await page.mouse.move(target.x + 24, target.y + 18, { steps: 4 });
+  await expect(target.component).not.toHaveAttribute('transform', originalTransform ?? '');
+  await page.keyboard.press('Escape');
+  await expect(target.component).toHaveAttribute('transform', originalTransform ?? '');
+  await expect(undo).toBeDisabled();
+  await page.mouse.up();
+
+  // pointercancel: el navegador interrumpe el gesto antes de soltar.
+  await page.mouse.move(target.x, target.y);
+  await page.mouse.down();
+  await page.mouse.move(target.x + 24, target.y + 18, { steps: 4 });
+  await expect(target.component).not.toHaveAttribute('transform', originalTransform ?? '');
+  await canvas.dispatchEvent('pointercancel', { pointerId: 1, bubbles: true });
+  await expect(target.component).toHaveAttribute('transform', originalTransform ?? '');
+  await expect(undo).toBeDisabled();
+  await page.mouse.up();
+});
+
 test('deshacer por teclado pasa por el registro de atajos', async ({ page }) => {
   await page.goto('/');
 
