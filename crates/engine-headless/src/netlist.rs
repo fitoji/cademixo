@@ -20,6 +20,8 @@ pub struct Device {
     pub kind: SimKind,
     pub pin_names: Vec<String>,
     pub nets: Vec<i64>,
+    /// Nodo del grafo de cables de cada borne, en el mismo orden que `nets`.
+    pub pin_nodes: Vec<String>,
     pub poles: Vec<(usize, usize)>,
     pub timer: Option<Timer>,
     pub timer_nc: bool,
@@ -199,10 +201,13 @@ pub fn build_netlist(records: &[Record], network: &Network) -> Netlist {
         if points.is_empty() {
             continue;
         }
-        let nets: Vec<i64> = points
+        let pin_nodes: Vec<String> = points
             .iter()
             .map(|p: &Point| net_key(rec.sheet, p.x, p.y))
-            .map(|key| numbering.net_of(&key, &mut uf))
+            .collect();
+        let nets: Vec<i64> = pin_nodes
+            .iter()
+            .map(|key| numbering.net_of(key, &mut uf))
             .collect();
         for net in &nets {
             let entry = members.entry(*net).or_default();
@@ -220,6 +225,7 @@ pub fn build_netlist(records: &[Record], network: &Network) -> Netlist {
             pin_names: rec.pins.clone(),
             poles: poles_of(&rec.pins, nets.len()),
             nets,
+            pin_nodes,
             timer: spec.timer,
             timer_nc: spec.timer.is_some() && spec.rest_closed,
             latching: spec.latching,

@@ -11,9 +11,10 @@ use std::process::{Child, Command, Stdio};
 
 use serde_json::Value;
 
-fn reference() -> Value {
+fn reference(file: &str) -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../app/test/engine-parity/pr1-reference.json");
+        .join("../../app/test/engine-parity")
+        .join(file);
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("no se pudo leer {}: {error}", path.display()));
     serde_json::from_str(&text).expect("la referencia debe ser JSON válido")
@@ -53,12 +54,11 @@ impl Drop for Session {
     }
 }
 
-#[test]
-fn las_respuestas_coinciden_con_typescript_paso_por_paso() {
-    let reference = reference();
+fn run_reference(reference: &Value, sessions: &[&str]) -> usize {
     let mut compared = 0;
 
-    for session_name in ["main", "withoutLoad"] {
+    for session_name in sessions {
+        let session_name = *session_name;
         let steps = reference["sessions"][session_name]
             .as_array()
             .unwrap_or_else(|| panic!("la sesión {session_name} debe existir"));
@@ -77,5 +77,23 @@ fn las_respuestas_coinciden_con_typescript_paso_por_paso() {
         }
     }
 
-    assert_eq!(compared, 7, "los siete pasos de la referencia PR1");
+    compared
+}
+
+#[test]
+fn las_respuestas_del_pr1_coinciden_con_typescript_paso_por_paso() {
+    let reference = reference("pr1-reference.json");
+    assert_eq!(run_reference(&reference, &["main", "withoutLoad"]), 7);
+}
+
+#[test]
+fn la_referencia_de_fallo_incluye_culpable_y_nodo_del_corto() {
+    let reference = reference("fault-reference.json");
+    assert_eq!(run_reference(&reference, &["main"]), 2);
+
+    let steps = reference["sessions"]["main"].as_array().expect("la sesión main existe");
+    let fault = &steps[1]["response"]["result"]["data"]["fault"];
+    assert_eq!(fault["kind"], "short", "el fixture produce un corto");
+    assert!(fault["culprit"].is_object(), "el culpable no es nulo");
+    assert!(fault["shortNode"].is_object(), "el nodo del corto no es nulo");
 }

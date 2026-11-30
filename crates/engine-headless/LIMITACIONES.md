@@ -1,8 +1,8 @@
 # Motor headless — alcance y limitaciones
 
 Prototipo de conformidad del Plan 007: un ejecutable Rust que responde el
-contrato v1 (`load` y `simulate`) para el escenario PR1 y compara contra la
-referencia de TypeScript paso por paso.
+contrato v1 (`load` y `simulate`) para dos escenarios y compara contra las
+referencias de TypeScript paso por paso.
 
 ## Qué está cubierto
 
@@ -11,9 +11,11 @@ referencia de TypeScript paso por paso.
 - Portados: registro y geometría, bornes, red de cables, netlist, armado del
   circuito, solver de continuidad, detección de fallos, sentido de giro y
   sentido de la corriente.
-- Paridad verificada: los siete pasos de `app/test/engine-parity/pr1-reference.json`
-  (tres `load`, dos `simulate` y los dos controles negativos) coinciden con
-  `TypeScriptEngine` en la respuesta completa.
+- Paridad verificada en dos referencias, siempre con la respuesta completa:
+  - `app/test/engine-parity/pr1-reference.json`: siete pasos (tres `load`, dos
+    `simulate` y los dos controles negativos).
+  - `app/test/engine-parity/fault-reference.json`: un fallo real de
+    `short-cross-test.cad`, con `culprit` y `shortNode` no nulos.
 
 ## Detalles de orden de inserción
 
@@ -36,11 +38,10 @@ TypeScript, y el port los conserva con vectores de orden explícitos:
   acepta además la caja *dibujada* (necesita la tabla de símbolos). El prototipo
   usa sólo la caja declarada del registro. El escenario PR1 no tiene rotaciones;
   un plano con componentes girados puede diferir en los bornes.
-- **Fallos con culpable.** `detect_faults` porta la detección completa de
-  conflictos y los registros afectados, pero `culprit` y `shortNode` no están
-  portados: sólo se calculan cuando ya hay un fallo, y el escenario de
-  referencia no tiene ninguno. En un caso con fallo, esos dos campos saldrían
-  `null` y la paridad fallaría de forma visible.
+- **Fallos.** La detección, el culpable y el nodo del corto están portados y
+  cubiertos por la referencia de fallo. El caso con `shortNode: null` (corto que
+  existe sólo por un polo cerrado) también coincide, porque es el mismo camino
+  de código.
 - **Alcance.** Esto cierra el caso PR1, no la paridad general del motor ni la
   sustitución del runtime en la UI. `Engine.buildCircuit` y los ayudantes
   síncronos de `App.tsx` siguen siendo los de TypeScript.
@@ -48,9 +49,13 @@ TypeScript, y el port los conserva con vectores de orden explícitos:
 ## Cómo se corre
 
 ```sh
-node app/test/engine-parity/capture-pr1.ts        # regenera la referencia
+node app/test/engine-parity/capture-pr1.ts        # referencia del PR1
+node app/test/engine-parity/capture-fault.ts      # referencia del fallo
 cargo test --manifest-path crates/engine-headless/Cargo.toml
 ```
+
+Las coordenadas del nodo del corto se emiten como enteros cuando no tienen
+decimales, igual que JavaScript: `39` y no `39.0`.
 
 El test de paridad lanza el binario, reproduce cada sesión línea por línea y
 compara la respuesta completa (ignorando el orden de claves del objeto JSON, no

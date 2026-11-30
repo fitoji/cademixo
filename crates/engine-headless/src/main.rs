@@ -34,6 +34,7 @@ struct Loaded {
     revision: i64,
     built: BuiltCircuit,
     records: Vec<Record>,
+    network: network::Network,
 }
 
 #[derive(Default)]
@@ -111,7 +112,12 @@ impl Engine {
                 let open = open_records_of(request);
                 match circuit::circuit_from(&records, &open, &network) {
                     Some(built) => {
-                        self.loaded = Some(Loaded { revision, built: built.clone(), records: records.clone() });
+                        self.loaded = Some(Loaded {
+                            revision,
+                            built: built.clone(),
+                            records: records.clone(),
+                            network: network.clone(),
+                        });
                         let mut response = request.clone();
                         if let Value::Object(map) = &mut response {
                             map.insert("ok".to_string(), Value::Bool(true));
@@ -139,7 +145,7 @@ impl Engine {
                 Some(loaded) => {
                     let options = sim_options(request);
                     let state = simulate(&loaded.built.devices, loaded.built.supply, &options);
-                    let fault = faults::detect_faults(&loaded.built.netlist, &state);
+                    let fault = faults::detect_faults(&loaded.built.netlist, &loaded.network, &state);
                     let directions = direction::motor_directions(&loaded.built, &state);
                     let current = flow::current_flow(&loaded.records, &loaded.built, &state);
 
@@ -212,6 +218,15 @@ fn sorted_strings(set: &std::collections::HashSet<String>) -> Vec<String> {
     values
 }
 
+/// JSON de una coordenada: entero cuando no tiene decimales, como JavaScript.
+fn coord(value: f64) -> Value {
+    if value.fract() == 0.0 && value.abs() < 9_007_199_254_740_992.0 {
+        json!(value as i64)
+    } else {
+        json!(value)
+    }
+}
+
 fn sorted_numbers(values: &[i64]) -> Vec<i64> {
     let mut sorted = values.to_vec();
     sorted.sort_unstable();
@@ -238,9 +253,19 @@ fn simulation_result(
             "kind": fault.kind.as_str(),
             "nets": [fault.nets.0, fault.nets.1],
             "recordIds": sorted_numbers(&fault.record_ids),
-            "culprit": Value::Null,
+            "culprit": fault.culprit.as_ref().map(|culprit| json!({
+                "recordId": culprit.record_id,
+                "pins": [culprit.pins.0, culprit.pins.1],
+            })),
             "tags": [fault.tags.0.code(), fault.tags.1.code()],
-            "shortNode": Value::Null,
+            "shortNode": fault.short_node.as_ref().map(|node| json!({
+                "key": node.key,
+                "sheet": node.sheet,
+                "x": coord(node.x),
+                "y": coord(node.y),
+                "kind": node.kind.as_str(),
+                "records": node.records,
+            })),
         })),
         "motorDirections": directions
             .iter()

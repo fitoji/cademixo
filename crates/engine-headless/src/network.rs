@@ -20,6 +20,18 @@ pub enum NodeKind {
     Junction,
 }
 
+impl NodeKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            NodeKind::End => "end",
+            NodeKind::Corner => "corner",
+            NodeKind::Tee => "tee",
+            NodeKind::Pin => "pin",
+            NodeKind::Junction => "junction",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct NetNode {
     pub key: String,
