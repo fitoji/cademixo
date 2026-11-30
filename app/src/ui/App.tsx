@@ -1041,8 +1041,11 @@ export function App(): JSX.Element {
   // exactamente el texto actual y el mismo alcance (documento completo).
   const network = useMemo(() => {
     const shared = state ? takeCommittedNetwork(state) : null;
-    return shared ?? buildNetwork(project?.records ?? []);
-  }, [project, state]);
+    return shared ?? buildNetwork(project?.records ?? [], 'app');
+    // Sólo el documento decide la red: cambiar la selección no puede reconstruirla
+    // ni arrastrar al circuito, que ahora la reutiliza.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project, state?.text]);
   const findings = useMemo(() => validate(project?.records ?? [], network), [project, network]);
   // El corte de la última simulación se suma a los avisos del documento con su
   // propia ubicación, para que el lienzo lo marque igual que cualquier aviso.
@@ -1068,8 +1071,10 @@ export function App(): JSX.Element {
       if (!isProtectionCode(rec.code)) continue;
       if (protectionStateOf(rec.code, protectionStates[apparatusKey(rec)]) === 'open') open.add(rec.id);
     }
-    return buildCircuit({ records: project.records, openRecords: open });
-  }, [project, protectionStates]);
+    // La red del documento ya está construida: el circuito la reutiliza en vez
+    // de reconstruirla para el indicador de alimentación.
+    return buildCircuit({ records: project.records, openRecords: open }, network);
+  }, [project, protectionStates, network]);
 
   /**
    * Posición de cada conmutador. Un conmutador que comparte designador con una
