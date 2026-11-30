@@ -7,12 +7,12 @@ import { shapesBounds } from '../symbols/draw.ts';
 import { componentHitBox } from './hit-box.ts';
 import { designatorAt, pinLabelAt } from './labels.ts';
 import { idsInRect } from '../editor/selection-rect.ts';
-import { moveDelta, type DragOp, type MoveDelta, type Rotation } from '../editor/state.ts';
-import { cablePlanToDelta, planCableMove, prepareCableMove } from '../editor/wiring/cable-move.ts';
+import { type DragOp, type MoveDelta, type Rotation } from '../editor/state.ts';
+import { prepareComponentMovePreview, projectComponentMovePreview } from '../editor/wiring/component-move-preview.ts';
 import { bendPreviewLegs, isVertexPlanSafe, legsOf, planSegmentPolyline, planSplitBend, planVertexMove } from '../editor/wiring/preview-geometry.ts';
 import { pathPoints, wirePathsOf, type WirePath } from '../editor/wiring/types.ts';
 import { idle, startMarquee, startMove, startPan, startSegment, startVertex, step as advance, type Effect, type Gesture, type GestureEvent } from '../editor/wiring/controller.ts';
-import { attachPoints, type Point } from '../editor/pins.ts';
+import type { Point } from '../editor/pins.ts';
 import { buildNetwork, cableSegments, type Network } from '../editor/network.ts';
 import { routeOrthogonal } from '../editor/wiring/router.ts';
 import { snapContext, snapTarget, type SnapTarget } from '../editor/wiring/snap.ts';
@@ -327,26 +327,23 @@ export function Canvas(props: Props): JSX.Element {
     [snap],
   );
 
-  const pins = useMemo(() => attachPoints(records), [records]);
-  const network = useMemo(() => buildNetwork(records), [records]);
+  // La red ya trae los bornes de esos mismos registros: se usan los suyos en
+  // vez de calcularlos por separado.
+  const network = useMemo(() => buildNetwork(records, 'canvas'), [records]);
+  const pins = network.pins;
   const cableMode = useSyncExternalStore(subscribeSettings, getSettings, getSettings).cableHandling;
   // Preview del gesto de mover: se dibuja desde acá y no toca el documento.
   const [movePreview, setMovePreview] = useState<{ dx: number; dy: number } | null>(null);
   // Datos del inicio del gesto: bornes, redes y grupos no cambian mientras se
-  // arrastra, así el preview no reconstruye el circuito en cada evento.
-  const cableCtx = useMemo(
-    () =>
-      cableMode === 'ortogonal'
-        ? prepareCableMove(records, selection, pins, network, { groups: false })
-        : null,
+  // arrastra, así el preview no reconstruye el circuito en cada evento. El
+  // cálculo geométrico vive en `editor/wiring/component-move-preview.ts`.
+  const moveCtx = useMemo(
+    () => prepareComponentMovePreview(records, selection, pins, network, cableMode),
     [cableMode, records, selection, pins, network],
   );
-  const orthogonalPlan = useMemo(
-    () =>
-      movePreview === null || cableCtx === null
-        ? null
-        : planCableMove(cableCtx, movePreview.dx, movePreview.dy, { validate: false }),
-    [movePreview, cableCtx],
+  const moveProjection = useMemo(
+    () => projectComponentMovePreview(moveCtx, movePreview),
+    [moveCtx, movePreview],
   );
   // Preview del gesto de tramo: la polilínea que el commit va a escribir, sin
   // reconstruir el documento. Sólo para cables de un solo tramo.
@@ -366,17 +363,11 @@ export function Canvas(props: Props): JSX.Element {
   } | null>(null);
   /**
    * Delta del gesto de mover: misma regla que el commit, sin reconstruir el
-   * documento ni la red. En ortogonal se apoya en la propuesta del router.
+   * documento ni la red. El cálculo vive en el módulo de preview; acá sólo se
+   * elige qué dibujar y qué rechazo mostrar.
    */
-  const dragDelta = useMemo(() => {
-    if (movePreview === null) return null;
-    if (cableMode === 'actual') {
-      return moveDelta(records, pins, selection, movePreview.dx, movePreview.dy);
-    }
-    return orthogonalPlan?.ok ? cablePlanToDelta(orthogonalPlan.proposal) : null;
-  }, [movePreview, cableMode, records, pins, selection, orthogonalPlan]);
-  const moveRejection =
-    movePreview !== null && orthogonalPlan !== null && !orthogonalPlan.ok ? orthogonalPlan.reason : null;
+  const dragDelta = moveProjection.kind === 'accepted' ? moveProjection.delta : null;
+  const moveRejection = moveProjection.kind === 'rejected' ? moveProjection.reason : null;
   useEffect(() => {
     if (moveRejection === null) {
       toast.dismiss(CABLE_PREVIEW_TOAST_ID);

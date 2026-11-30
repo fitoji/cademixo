@@ -35,6 +35,9 @@ const TARGET_ZOOM = 2;
 const OUT = process.env.PREVIEW_TRACE_OUT ?? join(tmpdir(), `preview-trace-${GESTURE}.json`);
 const URL_OVERRIDE = process.env.PREVIEW_TRACE_URL;
 const PROFILE = process.env.PREVIEW_TRACE_PROFILE !== '0';
+const MODE = process.env.PREVIEW_TRACE_MODE as 'actual' | 'ortogonal' | undefined;
+const TIMING = process.env.PREVIEW_TRACE_TIMING !== '0';
+const UNDO_BETWEEN = process.env.PREVIEW_TRACE_UNDO !== '0';
 
 const pct = (xs: number[], p: number): number => {
   if (xs.length === 0) return NaN;
@@ -96,6 +99,17 @@ test.describe('traza del preview', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(URL_OVERRIDE ?? '/');
     await page.waitForSelector('svg[role="application"]');
+
+    if (MODE) {
+      await page.evaluate((mode) => {
+        const key = 'simuelectro:ajustes';
+        const current = JSON.parse(localStorage.getItem(key) ?? '{}');
+        localStorage.setItem(key, JSON.stringify({ ...current, cableHandling: mode }));
+      }, MODE);
+      await page.reload();
+      await page.waitForSelector('svg[role="application"]');
+    }
+    if (TIMING) await page.evaluate(() => (window as any).__netTiming?.enable());
 
     await page.evaluate(({ name, text }) => {
       const dt = new DataTransfer();
@@ -248,6 +262,13 @@ test.describe('traza del preview', () => {
       const dirtyBefore = await page.evaluate(() =>
         (document.querySelector('footer span.rounded-full[aria-hidden="true"]')?.className ?? '').includes('bg-warn'),
       );
+      // El preview no puede cambiar la disponibilidad de «Deshacer»: se compara
+      // con el estado al empezar, no con «vacío» (con UNDO=0 hay ediciones
+      // previas). Mide disponibilidad, no que la pila de historial siga intacta.
+      const historyBefore = await page.evaluate(() => {
+        const undo = document.querySelector('button[aria-label="Deshacer"]') as HTMLButtonElement | null;
+        return undo === null ? null : undo.disabled;
+      });
       await page.mouse.move(startX, startY);
       await page.mouse.down(GESTURE === 'pan' ? { button: 'middle' } : {});
       const startBuilds = await page.evaluate(() => (window as any).__networkStats.builds as number);
@@ -267,11 +288,11 @@ test.describe('traza del preview', () => {
         const undo = document.querySelector('button[aria-label="Deshacer"]') as HTMLButtonElement | null;
         const dot = document.querySelector('footer span.rounded-full[aria-hidden="true"]');
         return {
-          historyClean: undo === null || undo.disabled,
+          historyDisabled: undo === null ? null : undo.disabled,
           dirty: (dot?.className ?? '').includes('bg-warn'),
         };
       });
-      expect(during.historyClean, 'el preview no debe escribir historial').toBe(true);
+      expect(during.historyDisabled, 'el preview no debe cambiar la disponibilidad de Deshacer').toBe(historyBefore);
       expect(during.dirty, 'el preview no debe cambiar el estado sucio').toBe(dirtyBefore);
       return { startBuilds, stepBuilds };
     };
@@ -399,6 +420,7 @@ test.describe('traza del preview', () => {
         gesture: 'wirediag',
         sheet,
         target: URL_OVERRIDE ?? 'dev (webServer)',
+      mode: MODE ?? 'default',
         phases: [A, B],
         note: 'A: el objetivo magnetico cambia en cada paso. B: pasos de 0.3 px, el objetivo no deberia cambiar.',
       };
@@ -701,6 +723,7 @@ test.describe('traza del preview', () => {
     const startBuildsList: number[] = [];
     const stepBuildsList: number[][] = [];
     const releaseBuilds: number[] = [];
+    const releaseTiming: unknown[] = [];
     for (let run = 0; run < RUNS; run++) {
       await page.evaluate(() => {
         const t = (window as any).__trace;
@@ -722,13 +745,15 @@ test.describe('traza del preview', () => {
       const windowStamps = raw.stamps.filter((s) => s >= raw.downAt && s <= endAt);
       const intervals = windowStamps.slice(1).map((s, i) => s - windowStamps[i]!);
       await page.evaluate(() => { (window as any).__networkStats.builds = 0; });
+      if (TIMING) await page.evaluate(() => (window as any).__netTiming?.reset());
       await page.mouse.up();
       await page.waitForFunction(() => (window as any).__trace.release !== null, null, { timeout: 180_000 });
-      const signals = await page.evaluate(() => ({
+      const signals = await page.evaluate((TIMING_ON) => ({
         release: (window as any).__trace.release as number,
         releaseFrame: (window as any).__trace.releaseFrame as number | null,
         builds: (window as any).__networkStats.builds as number,
-      }));
+        timing: TIMING_ON ? (window as any).__netTiming?.snapshot() : null,
+      }), TIMING);
       if (signals.release < 0) throw new Error('el gesto no produjo una edición confirmada');
 
       moveP95.push(pct(intervals, 0.95));
@@ -741,7 +766,8 @@ test.describe('traza del preview', () => {
       startBuildsList.push(buildsAtStart);
       stepBuildsList.push(stepBuilds);
       releaseBuilds.push(signals.builds);
-      await undo();
+      releaseTiming.push(signals.timing);
+      if (UNDO_BETWEEN) await undo();
     }
 
     let moveRows: Row[] = [];
@@ -768,7 +794,7 @@ test.describe('traza del preview', () => {
       view: { zoom, viewport: { width: 1440, height: 900 }, steps: STEPS, stepPx: STEP_PX },
       target: URL_OVERRIDE ?? 'dev (webServer)',
       move: { p95: pct(moveP95, 0.5), mean: moveMean.reduce((a, b) => a + b, 0) / moveMean.length, frames, p95PerRun: moveP95, builds: moveBuilds, startBuilds: startBuildsList, stepBuilds: stepBuildsList, loaf },
-      release: { domLatency: release, nextFrame: releaseFrames, builds: releaseBuilds },
+      release: { domLatency: release, nextFrame: releaseFrames, builds: releaseBuilds, timing: releaseTiming },
       profile: PROFILE ? { move: moveRows.slice(0, 18), moveBucket: bucket(moveRows), release: releaseRows.slice(0, 18), releaseBucket: bucket(releaseRows) } : null,
       limits: [
         'latencia hasta actualización de DOM, no presentación confirmada',

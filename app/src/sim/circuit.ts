@@ -30,6 +30,7 @@
 import type { CadeRecordModel } from '../model/project.ts';
 import type { Network } from '../editor/network.ts';
 import { specOf } from '../model/component-spec.ts';
+import { timeSim } from '../editor/perf.ts';
 import { buildNetlist, isTwoThrow, type Device, type Netlist } from './netlist.ts';
 import type { Circuit, DeviceKind, SimDevice } from './solver.ts';
 
@@ -142,6 +143,10 @@ export interface BuiltCircuit {
  * circuito con alimentación".
  */
 export function circuitFrom(records: CadeRecordModel[], options: CircuitOptions = {}): BuiltCircuit | null {
+  return timeSim('circuito', () => circuitFromBody(records, options));
+}
+
+function circuitFromBody(records: CadeRecordModel[], options: CircuitOptions = {}): BuiltCircuit | null {
   const liveCode = options.liveCode ?? 4000;
   const returnCode = options.returnCode ?? 4010;
   const netlist = buildNetlist(records, options.network);

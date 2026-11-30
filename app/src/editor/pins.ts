@@ -17,6 +17,7 @@
  */
 
 import { boundsOf, boxOf, GEOMETRY, wirePoints, type CadeRecordModel } from '../model/project.ts';
+import { timeAttach } from './perf.ts';
 
 export interface Point {
   x: number;
@@ -76,6 +77,10 @@ function boxesOf(rec: CadeRecordModel): Box[] {
  * puntos de borne en más de un componente.
  */
 export function attachPoints(records: CadeRecordModel[]): Map<number, Point[]> {
+  return timeAttach(() => attachPointsBody(records));
+}
+
+function attachPointsBody(records: CadeRecordModel[]): Map<number, Point[]> {
   const boxes: Box[] = [];
   const wires: { a: Point; b: Point }[] = [];
 

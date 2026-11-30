@@ -7,6 +7,7 @@
  */
 
 import { circuitFrom, type BuiltCircuit } from '../sim/circuit.ts';
+import type { Network } from '../editor/network.ts';
 import type { CadeRecordModel } from '../model/project.ts';
 import type { EngineCommand, EngineError, EngineRequest, EngineResponse, SimulationResult } from './types.ts';
 import { validateEngineRequest } from './types.ts';
@@ -126,8 +127,8 @@ export function runSimulation(input: SimulationRunInput): SimulationRunOutcome {
 /**
  * Construye el circuito a partir de los registros persistidos (editor).
  */
-export function buildCircuit(input: BuiltCircuitInput): BuiltCircuit | null {
-  return circuitFrom(input.records, { openRecords: input.openRecords });
+export function buildCircuit(input: BuiltCircuitInput, network?: Network): BuiltCircuit | null {
+  return circuitFrom(input.records, { openRecords: input.openRecords, network });
 }
 
 /**

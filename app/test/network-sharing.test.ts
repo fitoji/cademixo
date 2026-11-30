@@ -10,6 +10,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { buildNetwork, networkStats, validate } from '../src/editor/network.ts';
+import { attachPoints } from '../src/editor/pins.ts';
 import { buildNetlist } from '../src/sim/netlist.ts';
 import { circuitFrom } from '../src/sim/circuit.ts';
 import { createEditor, projectOf } from '../src/editor/state.ts';
@@ -41,4 +42,15 @@ test('los consumidores con red compartida no reconstruyen', () => {
   circuitFrom(project.records, { network });
 
   assert.equal(networkStats.builds, builds);
+});
+
+test('la red expone los mismos bornes que attachPoints para esos registros', () => {
+  const project = projectOf(createEditor(ARRANQUE));
+  const network = buildNetwork(project.records);
+  const pins = attachPoints(project.records);
+
+  assert.deepEqual([...network.pins.keys()].sort(), [...pins.keys()].sort(), 'mismos componentes');
+  for (const [id, points] of pins) {
+    assert.deepEqual(network.pins.get(id), points, `los bornes del componente ${id} son los mismos`);
+  }
 });

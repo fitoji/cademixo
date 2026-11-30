@@ -212,7 +212,7 @@ export function connectionGroups(
   network?: Network,
   pins?: Map<number, Point[]>,
 ): string[][] {
-  const net = network ?? buildNetwork([...records]);
+  const net = network ?? buildNetwork([...records], 'router');
   const attach = pins ?? attachPoints([...records]);
   const sheetOf = new Map(records.map((r) => [r.id, r.sheet] as const));
   const uf = new UnionFind();
@@ -242,7 +242,7 @@ export function connectionGroups(
 
 /** Superposiciones colineales entre tramos de redes distintas (para pruebas). */
 export function differentNetOverlaps(records: readonly CadeRecordModel[], network?: Network): string[] {
-  const net = network ?? buildNetwork([...records]);
+  const net = network ?? buildNetwork([...records], 'router');
   const nets = segmentNetMap(net);
   const segs = [...net.segments.values()];
   const out: string[] = [];
@@ -326,7 +326,7 @@ export function prepareCableMove(
   opts: { groups?: boolean } = {},
 ): CableMoveContext {
   const attach = pins ?? attachPoints([...records]);
-  const net = network ?? buildNetwork([...records]);
+  const net = network ?? buildNetwork([...records], 'router');
   const sheetOf = new Map(records.map((r) => [r.id, r.sheet] as const));
 
   const movedPortKeys = new Set<string>();
