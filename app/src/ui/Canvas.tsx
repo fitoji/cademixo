@@ -12,7 +12,7 @@ import { prepareComponentMovePreview, projectComponentMovePreview } from '../edi
 import { bendPreviewLegs, isVertexPlanSafe, legsOf, planSegmentPolyline, planSplitBend, planVertexMove } from '../editor/wiring/preview-geometry.ts';
 import { pathPoints, wirePathsOf, type WirePath } from '../editor/wiring/types.ts';
 import { idle, startMarquee, startMove, startPan, startSegment, startVertex, step as advance, type Effect, type Gesture, type GestureEvent } from '../editor/wiring/controller.ts';
-import { attachPoints, type Point } from '../editor/pins.ts';
+import type { Point } from '../editor/pins.ts';
 import { buildNetwork, cableSegments, type Network } from '../editor/network.ts';
 import { routeOrthogonal } from '../editor/wiring/router.ts';
 import { snapContext, snapTarget, type SnapTarget } from '../editor/wiring/snap.ts';
@@ -323,8 +323,10 @@ export function Canvas(props: Props): JSX.Element {
     [snap],
   );
 
-  const pins = useMemo(() => attachPoints(records), [records]);
+  // La red ya trae los bornes de esos mismos registros: se usan los suyos en
+  // vez de calcularlos por separado.
   const network = useMemo(() => buildNetwork(records, 'canvas'), [records]);
+  const pins = network.pins;
   const cableMode = useSyncExternalStore(subscribeSettings, getSettings, getSettings).cableHandling;
   // Preview del gesto de mover: se dibuja desde acá y no toca el documento.
   const [movePreview, setMovePreview] = useState<{ dx: number; dy: number } | null>(null);
