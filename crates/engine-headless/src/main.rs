@@ -9,10 +9,14 @@
 #![expect(dead_code, reason = "campos del contrato que este corte todavía no consume")]
 
 mod circuit;
+mod direction;
+mod faults;
+mod flow;
 mod model;
 mod netlist;
 mod network;
 mod pins;
+mod solver;
 mod spec;
 mod wire;
 
@@ -23,11 +27,13 @@ use serde_json::{json, Value};
 
 use circuit::BuiltCircuit;
 use model::Record;
+use solver::{simulate, SimOptions, TimerState};
 use wire::{failure, invalid_request, validation_issues};
 
 struct Loaded {
     revision: i64,
     built: BuiltCircuit,
+    records: Vec<Record>,
 }
 
 #[derive(Default)]
@@ -105,7 +111,7 @@ impl Engine {
                 let open = open_records_of(request);
                 match circuit::circuit_from(&records, &open, &network) {
                     Some(built) => {
-                        self.loaded = Some(Loaded { revision, built: built.clone() });
+                        self.loaded = Some(Loaded { revision, built: built.clone(), records: records.clone() });
                         let mut response = request.clone();
                         if let Value::Object(map) = &mut response {
                             map.insert("ok".to_string(), Value::Bool(true));
@@ -130,16 +136,121 @@ impl Engine {
                         "loadedRevision": loaded.revision,
                     })),
                 ),
-                Some(_) => failure(
-                    request,
-                    "circuit_build_failed",
-                    "la simulación del motor headless todavía no está implementada",
-                    None,
-                ),
+                Some(loaded) => {
+                    let options = sim_options(request);
+                    let state = simulate(&loaded.built.devices, loaded.built.supply, &options);
+                    let fault = faults::detect_faults(&loaded.built.netlist, &state);
+                    let directions = direction::motor_directions(&loaded.built, &state);
+                    let current = flow::current_flow(&loaded.records, &loaded.built, &state);
+
+                    let mut response = request.clone();
+                    if let Value::Object(map) = &mut response {
+                        map.insert("ok".to_string(), Value::Bool(true));
+                        map.insert(
+                            "result".to_string(),
+                            json!({ "op": "simulate", "data": simulation_result(&state, fault.as_ref(), &directions, &current) }),
+                        );
+                    }
+                    response
+                }
             },
             _ => invalid_request(request, &["command.op"]),
         }
     }
+}
+
+fn sim_options(request: &Value) -> SimOptions {
+    let inputs = &request["command"]["payload"]["inputs"];
+    let strings = |key: &str| -> Vec<String> {
+        inputs[key]
+            .as_array()
+            .map(|items| items.iter().filter_map(Value::as_str).map(str::to_string).collect())
+            .unwrap_or_default()
+    };
+
+    let mut pressed = std::collections::HashSet::new();
+    pressed.extend(strings("pressed"));
+    let mut reset = std::collections::HashSet::new();
+    reset.extend(strings("reset"));
+
+    let mut changeovers = std::collections::HashMap::new();
+    if let Some(map) = inputs["changeovers"].as_object() {
+        for (key, value) in map {
+            if let Some(number) = value.as_i64() {
+                changeovers.insert(key.clone(), number);
+            }
+        }
+    }
+
+    let mut timers = std::collections::HashMap::new();
+    if let Some(map) = inputs["timers"].as_object() {
+        for (key, value) in map {
+            timers.insert(
+                key.clone(),
+                TimerState {
+                    on_ready: value["onReady"].as_bool().unwrap_or(false),
+                    off_ready: value["offReady"].as_bool().unwrap_or(false),
+                },
+            );
+        }
+    }
+
+    SimOptions {
+        pressed,
+        changeovers,
+        initial_energized: strings("initialEnergized"),
+        max_iterations: inputs["maxIterations"].as_u64().map(|n| n as usize),
+        timers,
+        latched: strings("latched"),
+        reset,
+    }
+}
+
+fn sorted_strings(set: &std::collections::HashSet<String>) -> Vec<String> {
+    let mut values: Vec<String> = set.iter().cloned().collect();
+    values.sort();
+    values
+}
+
+fn sorted_numbers(values: &[i64]) -> Vec<i64> {
+    let mut sorted = values.to_vec();
+    sorted.sort_unstable();
+    sorted
+}
+
+fn simulation_result(
+    state: &solver::SimState,
+    fault: Option<&faults::Fault>,
+    directions: &[(i64, i64)],
+    current: &flow::CurrentFlow,
+) -> Value {
+    let mut directions: Vec<(i64, i64)> = directions.to_vec();
+    directions.sort_unstable();
+
+    json!({
+        "energized": sorted_strings(&state.energized),
+        "closed": sorted_strings(&state.closed),
+        "loads": sorted_strings(&state.loads),
+        "iterations": state.iterations,
+        "stable": state.stable,
+        "oscillating": state.oscillating.as_ref().map(|set| json!({ "energized": sorted_strings(set) })),
+        "fault": fault.map(|fault| json!({
+            "kind": fault.kind.as_str(),
+            "nets": [fault.nets.0, fault.nets.1],
+            "recordIds": sorted_numbers(&fault.record_ids),
+            "culprit": Value::Null,
+            "tags": [fault.tags.0.code(), fault.tags.1.code()],
+            "shortNode": Value::Null,
+        })),
+        "motorDirections": directions
+            .iter()
+            .map(|(record_id, direction)| json!({ "recordId": record_id, "direction": direction }))
+            .collect::<Vec<Value>>(),
+        "flow": {
+            "carrying": sorted_numbers(&current.carrying),
+            "reversed": sorted_numbers(&current.reversed),
+        },
+    })
 }
 
 fn main() {

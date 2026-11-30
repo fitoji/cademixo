@@ -69,20 +69,13 @@ fn las_respuestas_coinciden_con_typescript_paso_por_paso() {
             let expected = &step["response"];
             let actual = session.send(&step["request"]);
 
-            // Corte de carga: la simulación todavía no existe. Se comparan la
-            // carga y los controles negativos; los pasos de simulación se
-            // consumen para mantener el estado pero no se comparan.
-            let is_load = expected["result"]["op"].as_str() == Some("load");
-            let is_negative = expected["ok"].as_bool() == Some(false);
-            if is_load || is_negative {
-                assert_eq!(
-                    actual, *expected,
-                    "la respuesta completa del paso {session_name}/{name} debe coincidir"
-                );
-                compared += 1;
-            }
+            assert_eq!(
+                actual, *expected,
+                "la respuesta completa del paso {session_name}/{name} debe coincidir"
+            );
+            compared += 1;
         }
     }
 
-    assert_eq!(compared, 5, "tres load y dos controles negativos");
+    assert_eq!(compared, 7, "los siete pasos de la referencia PR1");
 }
