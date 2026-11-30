@@ -236,8 +236,10 @@ function pruneEdits(
   text: string,
   protectPoints: Point[],
   between: (draft: string) => string = (draft) => draft,
+  /** Red ya construida para `before`; la comparación se hace igual. */
+  knownBeforeNet?: Network,
 ): { text: string; net: Network | null } {
-  const beforeNet = buildNetwork(before, 'poda-antes');
+  const beforeNet = knownBeforeNet ?? buildNetwork(before, 'poda-antes');
   const dead = pruneDeadStubs(before, text, protectPoints, beforeNet);
   const next = between(dead.text);
   return pruneOrphanJunctions(before, next, beforeNet, dead.net !== null && dead.text === next ? dead : undefined);
@@ -464,7 +466,15 @@ function moveSelectionActual(state: EditorState, dx: number, dy: number): Editor
     next++;
   }
 
-  const pruned = pruneEdits(project.records, serializeWith(project, edits) + appended.join(''), delta.protect);
+  // La red del documento antes del gesto ya existe si la última edición la dejó:
+  // la poda compara la misma conectividad sin reconstruirla.
+  const pruned = pruneEdits(
+    project.records,
+    serializeWith(project, edits) + appended.join(''),
+    delta.protect,
+    undefined,
+    takeCommittedNetwork(state) ?? undefined,
+  );
   const committed = commit(state, pruned.text);
   committedNetwork = pruned.net !== null && committed.text === pruned.text ? { text: committed.text, network: pruned.net } : null;
   return committed;

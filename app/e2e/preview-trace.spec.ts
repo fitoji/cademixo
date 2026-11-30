@@ -37,6 +37,7 @@ const URL_OVERRIDE = process.env.PREVIEW_TRACE_URL;
 const PROFILE = process.env.PREVIEW_TRACE_PROFILE !== '0';
 const MODE = process.env.PREVIEW_TRACE_MODE as 'actual' | 'ortogonal' | undefined;
 const TIMING = process.env.PREVIEW_TRACE_TIMING !== '0';
+const UNDO_BETWEEN = process.env.PREVIEW_TRACE_UNDO !== '0';
 
 const pct = (xs: number[], p: number): number => {
   if (xs.length === 0) return NaN;
@@ -261,6 +262,13 @@ test.describe('traza del preview', () => {
       const dirtyBefore = await page.evaluate(() =>
         (document.querySelector('footer span.rounded-full[aria-hidden="true"]')?.className ?? '').includes('bg-warn'),
       );
+      // El preview no puede cambiar la disponibilidad de «Deshacer»: se compara
+      // con el estado al empezar, no con «vacío» (con UNDO=0 hay ediciones
+      // previas). Mide disponibilidad, no que la pila de historial siga intacta.
+      const historyBefore = await page.evaluate(() => {
+        const undo = document.querySelector('button[aria-label="Deshacer"]') as HTMLButtonElement | null;
+        return undo === null ? null : undo.disabled;
+      });
       await page.mouse.move(startX, startY);
       await page.mouse.down(GESTURE === 'pan' ? { button: 'middle' } : {});
       const startBuilds = await page.evaluate(() => (window as any).__networkStats.builds as number);
@@ -280,11 +288,11 @@ test.describe('traza del preview', () => {
         const undo = document.querySelector('button[aria-label="Deshacer"]') as HTMLButtonElement | null;
         const dot = document.querySelector('footer span.rounded-full[aria-hidden="true"]');
         return {
-          historyClean: undo === null || undo.disabled,
+          historyDisabled: undo === null ? null : undo.disabled,
           dirty: (dot?.className ?? '').includes('bg-warn'),
         };
       });
-      expect(during.historyClean, 'el preview no debe escribir historial').toBe(true);
+      expect(during.historyDisabled, 'el preview no debe cambiar la disponibilidad de Deshacer').toBe(historyBefore);
       expect(during.dirty, 'el preview no debe cambiar el estado sucio').toBe(dirtyBefore);
       return { startBuilds, stepBuilds };
     };
@@ -759,7 +767,7 @@ test.describe('traza del preview', () => {
       stepBuildsList.push(stepBuilds);
       releaseBuilds.push(signals.builds);
       releaseTiming.push(signals.timing);
-      await undo();
+      if (UNDO_BETWEEN) await undo();
     }
 
     let moveRows: Row[] = [];
