@@ -39,12 +39,14 @@ TypeScript, y el port los conserva con vectores de orden explícitos:
   usa sólo la caja declarada del registro. El escenario PR1 no tiene rotaciones;
   un plano con componentes girados puede diferir en los bornes.
 - **Fallos.** La detección, el culpable y el nodo del corto están portados y
-  cubiertos por la referencia de fallo. El caso con `shortNode: null` (corto que
-  existe sólo por un polo cerrado) también coincide, porque es el mismo camino
-  de código.
-- **Alcance.** Esto cierra el caso PR1, no la paridad general del motor ni la
-  sustitución del runtime en la UI. `Engine.buildCircuit` y los ayudantes
-  síncronos de `App.tsx` siguen siendo los de TypeScript.
+  cubiertos por la referencia de fallo, donde `culprit` y `shortNode` no son
+  nulos. La variante `shortNode: null` (corto que existe sólo por un polo
+  cerrado) **no está verificada**: no hay fixture que la ejercite.
+- **Alcance.** Esto cubre dos escenarios —el PR1 y el corto de
+  `short-cross-test.cad`— con paridad de la respuesta JSON completa. No es
+  paridad general del motor ni la sustitución del runtime en la UI.
+  `Engine.buildCircuit` y los ayudantes síncronos de `App.tsx` siguen siendo los
+  de TypeScript.
 
 ## Cómo se corre
 
