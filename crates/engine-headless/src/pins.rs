@@ -21,8 +21,13 @@ pub fn attach_points(records: &[Record]) -> HashMap<i64, Vec<Point>> {
 
     for rec in records {
         if rec.is_component() {
-            if let Some((x, y, w, h)) = rec.declared_box() {
-                boxes.push((rec.id, x, y, w, h));
+            // El original acepta la caja dibujada y la declarada: con
+            // orientación no coinciden y un borne puede caer sólo en una.
+            if let Some(drawn) = rec.drawn_box() {
+                boxes.push((rec.id, drawn.x, drawn.y, drawn.w, drawn.h));
+            }
+            if let Some(declared) = rec.declared_rect() {
+                boxes.push((rec.id, declared.x, declared.y, declared.w, declared.h));
             }
             continue;
         }
@@ -43,7 +48,7 @@ pub fn attach_points(records: &[Record]) -> HashMap<i64, Vec<Point>> {
                     .iter()
                     .any(|q| (q.x - p.x).abs() < TOL && (q.y - p.y).abs() < TOL);
                 if !duplicated {
-                    list.push(p.clone());
+                    list.push(p);
                 }
             }
         }

@@ -11,11 +11,13 @@ referencias de TypeScript paso por paso.
 - Portados: registro y geometría, bornes, red de cables, netlist, armado del
   circuito, solver de continuidad, detección de fallos, sentido de giro y
   sentido de la corriente.
-- Paridad verificada en dos referencias, siempre con la respuesta completa:
+- Paridad verificada en tres referencias, siempre con la respuesta completa:
   - `app/test/engine-parity/pr1-reference.json`: siete pasos (tres `load`, dos
     `simulate` y los dos controles negativos).
   - `app/test/engine-parity/fault-reference.json`: un fallo real de
     `short-cross-test.cad`, con `culprit` y `shortNode` no nulos.
+  - `app/test/engine-parity/rotated-reference.json`: un símbolo girado 90° con
+    un extremo de cable dentro de la caja dibujada y fuera de la declarada.
 
 ## Detalles de orden de inserción
 
@@ -34,10 +36,12 @@ TypeScript, y el port los conserva con vectores de orden explícitos:
 
 ## Limitaciones conocidas
 
-- **Símbolos rotados.** Con orientación distinta de la identidad, el original
-  acepta además la caja *dibujada* (necesita la tabla de símbolos). El prototipo
-  usa sólo la caja declarada del registro. El escenario PR1 no tiene rotaciones;
-  un plano con componentes girados puede diferir en los bornes.
+- **Símbolos rotados.** Portada la caja dibujada: con orientación se mide sobre
+  el tamaño canónico del símbolo y se transforma alrededor de su centro, y los
+  bornes aceptan la caja dibujada y la declarada. La tabla de tamaños
+  (`src/symbols.rs`) se genera desde `app/src/symbols/library.ts`; un código sin
+  entrada cae a la caja declarada, igual que el original cuando el símbolo no
+  declara tamaño.
 - **Fallos.** La detección, el culpable y el nodo del corto están portados y
   cubiertos por la referencia de fallo, donde `culprit` y `shortNode` no son
   nulos. La variante `shortNode: null` (corto que existe sólo por un polo
@@ -53,6 +57,7 @@ TypeScript, y el port los conserva con vectores de orden explícitos:
 ```sh
 node app/test/engine-parity/capture-pr1.ts        # referencia del PR1
 node app/test/engine-parity/capture-fault.ts      # referencia del fallo
+node app/test/engine-parity/capture-rotated.ts    # referencia del símbolo rotado
 cargo test --manifest-path crates/engine-headless/Cargo.toml
 ```
 

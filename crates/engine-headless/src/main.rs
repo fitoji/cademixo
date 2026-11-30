@@ -18,6 +18,7 @@ mod network;
 mod pins;
 mod solver;
 mod spec;
+mod symbols;
 mod wire;
 
 use std::collections::HashSet;
