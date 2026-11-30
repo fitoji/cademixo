@@ -97,3 +97,9 @@ fn la_referencia_de_fallo_incluye_culpable_y_nodo_del_corto() {
     assert!(fault["culprit"].is_object(), "el culpable no es nulo");
     assert!(fault["shortNode"].is_object(), "el nodo del corto no es nulo");
 }
+
+#[test]
+fn la_referencia_rotada_coincide_con_typescript() {
+    let reference = reference("rotated-reference.json");
+    assert_eq!(run_reference(&reference, &["main"]), 2);
+}
