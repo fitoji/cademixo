@@ -87,9 +87,37 @@ cierra en CADe con S1; eso sigue pendiente.
    selección, rotación). El parser ya los conserva, pero el modelo sigue
    usando `id` como clave única en varios lugares.
 
-## 3. Pendiente inmediato
+## 3. Avance sobre el bloque `Simu` (10501)
+
+CADe lo dibuja como un bloque con bornes de E/S (`-S3`, `-S4`, `EV1`, `EV2`,
+etc.). cadeMixo lo clasificaba como `config` (`app/src/model/project.ts`), por lo
+que no aparecía en el lienzo ni entraba en la red. Ya corregido (commit
+`d758cfe`):
+
+- `classify(10501)` → `component`.
+- Símbolo nuevo en `library.ts`: caja rotulada `Simu` con los siete bornes del
+  registro. La caja y el rótulo salen del archivo, no se inventan.
+- Layout extendido: en 10501 las posiciones `x/y` y `w/h` van un índice después
+  que en un componente normal; `boxOf`/`declaredBoxOf` y el slot de orientación
+  ya lo tienen en cuenta. La caja resultante es `(267, 54, 69, 57)`.
+- En el navegador: el archivo ahora muestra **28 componentes** (27 + Simu) y el
+  texto `Simu` aparece en el SVG.
+
+Sigue sin energizarse: el solver no modela el rol del bloque Simu (en CADe es un
+actuador de doble efecto con entradas/salidas de simulación, no una fuente).
+
+## 4. Pendiente inmediato
 
 Seguir con la simulación: trazar la red de mando desde la barra de alimentación
 hasta las bobinas, identificar qué salto falta y decidir si se corrige en la
-geometría de símbolos, en la construcción de red o en el modelo del bloque
-`Simu`. No tocar el solver sin esa evidencia.
+geometría de símbolos, en la construcción de red o en el rol del bloque `Simu`.
+No tocar el solver sin esa evidencia.
+
+## 5. Estado
+
+| Ítem | Estado |
+| --- | --- |
+| Componentes perdidos por ids repetidos | Corregido y verificado |
+| Bloque `Simu` invisible | Corregido y verificado en el navegador |
+| Rotación visual de 8012/8013 | Observada por el usuario; pendiente de medir contra CADe |
+| Simulación (nada se energiza en cadeMixo) | Abierta |
