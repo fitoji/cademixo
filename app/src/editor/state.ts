@@ -594,6 +594,31 @@ function materializeVisual(rec: CadeRecordModel, visual: Rotation): { slot: numb
   return { slot, metrics };
 }
 
+/**
+ * Primer componente seleccionado que tiene cables, o `null`.
+ *
+ * Girar un componente conectado no es seguro: los bornes se derivan de los
+ * extremos de cable (`pins.ts`), y al cambiar la orientación la caja de
+ * conexión cambia; algunos extremos quedan fuera y el netlist pierde o
+ * reasigna el borne. Medido sobre los fixtures: pasa en 40 de 206 componentes
+ * conectados. La UI usa este guardia para bloquear la acción completa y
+ * explicar el motivo; el escritor de orientación queda disponible para cuando
+ * exista el movimiento de cables.
+ */
+export function orientationBlock(state: EditorState): string | null {
+  if (state.selection.length === 0) return null;
+  const project = projectOf(state);
+  const selected = new Set(state.selection);
+  const pins = attachPoints(project.records);
+  for (const rec of project.records) {
+    if (rec.kind !== 'component' || !selected.has(rec.id)) continue;
+    if ((pins.get(rec.id)?.length ?? 0) > 0) {
+      return rec.designator.trim() === '' ? `#${rec.id}` : rec.designator;
+    }
+  }
+  return null;
+}
+
 /** Aplica giro o espejo a la selección y lo escribe como lo haría CADe. */
 export function applyOrientation(state: EditorState, action: OrientationAction): EditorState {
   if (state.selection.length === 0) return state;

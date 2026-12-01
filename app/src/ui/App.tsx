@@ -43,9 +43,8 @@ import {
   copySelection,
   paste,
   addComponent,
-  mirrorSelection,
-  rotateLeftSelection,
-  rotateSelection,
+  applyOrientation,
+  orientationBlock,
   setDesignator,
   setPinName,
   setPinVisible,
@@ -74,6 +73,7 @@ import type { Network } from '../editor/network.ts';
 import { parseTitleBlock } from '../model/title-block.ts';
 import { DEFAULT_VISIBLE_ROWS, titleBlockLayout } from '../model/title-block-layout.ts';
 import { apparatusKey, boundsOf, roundTrips } from '../model/project.ts';
+import type { OrientationAction } from '../model/orientation.ts';
 import {
   SIMULATION_TICK_MS,
   MOMENTARY_PULSE_MS,
@@ -513,6 +513,29 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     if (sonido) cue(sonido);
     toast(message, { duration: 2200 });
   }, []);
+
+  /**
+   * Giro o espejo con guardia: un componente con cables no se puede orientar.
+   * Los bornes salen de los extremos de cable y el giro cambia la caja de
+   * conexión, así que la tabla y el netlist podrían cambiar. Se bloquea la
+   * selección completa y se explica el motivo, en vez de girar unos sí y otros no.
+   */
+  const orientSelection = useCallback(
+    (action: OrientationAction) => {
+      if (!state || running) return;
+      const blocked = orientationBlock(state);
+      if (blocked) {
+        const what = action === 'mirror-h' || action === 'mirror-v' ? 'espejar' : 'girar';
+        flash(
+          `No se puede ${what} ${blocked}: tiene cables conectados. Desconectá los cables primero.`,
+          'error',
+        );
+        return;
+      }
+      setState(applyOrientation(state, action));
+    },
+    [state, running, flash],
+  );
 
   /**
    * Desbloqueo temprano del audio (S8, bug #22 de `cuelume`): el primer clic o
@@ -1927,11 +1950,11 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     when: editable,
     description: 'Borrar el vértice enfocado',
   });
-  useShortcut(bindings.rotateRight, () => setState((s) => (s ? rotateSelection(s) : s)), {
+  useShortcut(bindings.rotateRight, () => orientSelection('rotate-right'), {
     when: editable,
     description: 'Rotar 90°',
   });
-  useShortcut(bindings.rotateLeft, () => setState((s) => (s ? rotateLeftSelection(s) : s)), {
+  useShortcut(bindings.rotateLeft, () => orientSelection('rotate-left'), {
     when: editable,
     description: 'Rotar −90°',
   });
@@ -2154,21 +2177,21 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
                 </MenubarGroup>
                 <MenubarSeparator />
                 <MenubarGroup>
-                  <MenubarItem disabled={running} onSelect={() => setState(rotateSelection(state))}>
+                  <MenubarItem disabled={running} onSelect={() => orientSelection('rotate-right')}>
                     <RotateCwIcon />
                     Girar a la derecha
                     <MenubarShortcut>{hintRotateRight}</MenubarShortcut>
                   </MenubarItem>
-                  <MenubarItem disabled={running} onSelect={() => setState((s) => (s ? rotateLeftSelection(s) : s))}>
+                  <MenubarItem disabled={running} onSelect={() => orientSelection('rotate-left')}>
                     <RotateCcwIcon />
                     Girar a la izquierda
                     <MenubarShortcut>{hintRotateLeft}</MenubarShortcut>
                   </MenubarItem>
-                  <MenubarItem disabled={running} onSelect={() => setState((s) => (s ? mirrorSelection(s, 'v') : s))}>
+                  <MenubarItem disabled={running} onSelect={() => orientSelection('mirror-v')}>
                     <FlipVertical2Icon />
                     Espejo vertical
                   </MenubarItem>
-                  <MenubarItem disabled={running} onSelect={() => setState((s) => (s ? mirrorSelection(s, 'h') : s))}>
+                  <MenubarItem disabled={running} onSelect={() => orientSelection('mirror-h')}>
                     <FlipHorizontal2Icon />
                     Espejo horizontal
                   </MenubarItem>
@@ -2578,7 +2601,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
             onPinVisible={(id, index, visible) => setState(setPinVisible(state, id, index, visible))}
             onPinLabelsVisible={(id, visible) => setState(setPinLabelsVisible(state, id, visible))}
             onLampColor={(id, color) => setState(setLampColor(state, id, color))}
-            onRotate={() => setState(rotateSelection(state))}
+            onRotate={() => orientSelection('rotate-right')}
             onDelete={() => setState(deleteSelection(state))}
             onCableNumber={(ids, n) => setState(setCableNumber(state, ids, n))}
             readOnly={running}
