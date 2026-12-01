@@ -1,13 +1,13 @@
 /**
  * Ajustes de apariencia del simulador.
  *
- * Nueve preferencias: cómo se dibuja el esquema y cómo se comporta la paleta —el
- * tamaño de los bornes, el grosor de los cables, la orientación de los paneles
- * de componentes y el auto cierre— y qué suena (`sonidosInterfaz`,
- * `sonidosSimulacion`, S7), con su mute maestro (`silenciado`, S9) y el zumbido
- * del motor (`sonidoMotor`, S10). Viven fuera de React para que el diálogo de
- * configuración, el lienzo, la paleta y el motor de sonido compartan el valor;
- * la UI se suscribe con `useSyncExternalStore`.
+ * Diez preferencias: cómo se dibuja el esquema y cómo se comporta la paleta —el
+ * tamaño de los bornes, el grosor de los cables, la forma de trazar un cable, la
+ * orientación de los paneles de componentes y el auto cierre— y qué suena
+ * (`sonidosInterfaz`, `sonidosSimulacion`, S7), con su mute maestro
+ * (`silenciado`, S9) y el zumbido del motor (`sonidoMotor`, S10). Viven fuera de
+ * React para que el diálogo de configuración, el lienzo, la paleta y el motor de
+ * sonido compartan el valor; la UI se suscribe con `useSyncExternalStore`.
  *
  * Sin `localStorage` disponible (tests en node, modo privado) todo cae a los
  * valores por defecto sin romper la aplicación.
@@ -19,6 +19,12 @@ export type PinSize = 'chico' | 'normal' | 'grande';
 export type WireWidth = 'fino' | 'normal' | 'grueso';
 /** Orientación de la barra de componentes: arriba (horizontal) o al costado. */
 export type Paneles = 'horizontal' | 'vertical';
+/**
+ * Gesto para trazar un cable desde la paleta: `clics` marca el origen y el
+ * destino con dos clics; `arrastre` aprieta en el origen, dibuja y suelta en el
+ * destino. Es sólo el gesto: la geometría y la conectividad no cambian.
+ */
+export type WireDraw = 'clics' | 'arrastre';
 
 export type Settings = {
   pinSize: PinSize;
@@ -46,6 +52,11 @@ export type Settings = {
    * cae a `actual`.
    */
   cableHandling: CableHandling;
+  /**
+   * Gesto para trazar cada cable desde la paleta: dos clics (origen y destino) o
+   * arrastrar con el botón apretado. Ausente o desconocido cae a `clics`.
+   */
+  wireDraw: WireDraw;
 };
 
 /**
@@ -66,6 +77,7 @@ export const DEFAULT_SETTINGS: Settings = {
   silenciado: false,
   sonidoMotor: true,
   cableHandling: 'actual',
+  wireDraw: 'clics',
 };
 
 export const SETTINGS_KEY = 'simuelectro:ajustes';
@@ -73,6 +85,7 @@ export const SETTINGS_KEY = 'simuelectro:ajustes';
 const PIN_SIZES: readonly PinSize[] = ['chico', 'normal', 'grande'];
 const WIRE_WIDTHS: readonly WireWidth[] = ['fino', 'normal', 'grueso'];
 const PANELES: readonly Paneles[] = ['horizontal', 'vertical'];
+const WIRE_DRAWS: readonly WireDraw[] = ['clics', 'arrastre'];
 
 function isPinSize(value: unknown): value is PinSize {
   return typeof value === 'string' && (PIN_SIZES as readonly string[]).includes(value);
@@ -88,6 +101,10 @@ function isPaneles(value: unknown): value is Paneles {
 
 function isCableHandling(value: unknown): value is CableHandling {
   return typeof value === 'string' && (CABLE_HANDLINGS as readonly string[]).includes(value);
+}
+
+function isWireDraw(value: unknown): value is WireDraw {
+  return typeof value === 'string' && (WIRE_DRAWS as readonly string[]).includes(value);
 }
 
 /** Lee un objeto de ajustes tolerando basura: campo inválido, default del campo. */
@@ -124,6 +141,7 @@ export function parseSettings(raw: string | null): Settings {
     cableHandling: isCableHandling(record.cableHandling)
       ? record.cableHandling
       : DEFAULT_SETTINGS.cableHandling,
+    wireDraw: isWireDraw(record.wireDraw) ? record.wireDraw : DEFAULT_SETTINGS.wireDraw,
   };
 }
 
@@ -138,6 +156,7 @@ export function serializeSettings(settings: Settings): string {
     silenciado: settings.silenciado,
     sonidoMotor: settings.sonidoMotor,
     cableHandling: settings.cableHandling,
+    wireDraw: settings.wireDraw,
   });
 }
 

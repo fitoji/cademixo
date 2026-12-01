@@ -24,6 +24,7 @@ const OTRO: Record<string, string> = {
   wireWidth: 'grueso',
   paneles: 'vertical',
   cableHandling: 'ortogonal',
+  wireDraw: 'arrastre',
 };
 
 function cambiado<K extends keyof Settings>(key: K): Settings[K] {

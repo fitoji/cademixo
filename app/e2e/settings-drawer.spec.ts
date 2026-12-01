@@ -58,3 +58,32 @@ test('el manejo de cables se elige por teclado y persiste al reabrir', async ({ 
   await expect(sheet.getByRole('radio', { name: 'Manejo de cables actual' })).toBeChecked();
   await sheet.getByRole('button', { name: 'Listo' }).click();
 });
+
+test('la forma de dibujar cables se elige por teclado y persiste al reabrir', async ({ page }) => {
+  await page.goto('/');
+  const open = async () => {
+    await page.getByRole('menuitem', { name: 'Ver' }).click();
+    await page.getByRole('menuitem', { name: 'Configuración…' }).click();
+    return page.getByRole('dialog');
+  };
+
+  let sheet = await open();
+  const clics = sheet.getByRole('radio', { name: 'Trazado de cables con dos clics' });
+  const arrastre = sheet.getByRole('radio', { name: 'Trazado de cables arrastrando' });
+  await expect(clics).toBeChecked();
+
+  await arrastre.focus();
+  await page.keyboard.press('Space');
+  await expect(arrastre).toBeChecked();
+  await sheet.getByRole('button', { name: 'Listo' }).click();
+
+  // Reabrir la aplicación: la preferencia vive fuera del circuito.
+  await page.reload();
+  sheet = await open();
+  await expect(sheet.getByRole('radio', { name: 'Trazado de cables arrastrando' })).toBeChecked();
+
+  await sheet.getByRole('radio', { name: 'Trazado de cables con dos clics' }).focus();
+  await page.keyboard.press('Space');
+  await expect(sheet.getByRole('radio', { name: 'Trazado de cables con dos clics' })).toBeChecked();
+  await sheet.getByRole('button', { name: 'Listo' }).click();
+});

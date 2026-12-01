@@ -25,6 +25,7 @@ import {
   subscribeSettings,
   type Paneles,
   type PinSize,
+  type WireDraw,
   type WireWidth,
 } from './settings.ts';
 import type { CableHandling } from '../editor/wiring/cable-move.ts';
@@ -133,6 +134,30 @@ export function SettingsDrawer({
               </ToggleGroup>
               <FieldDescription className="font-mono text-[11px]">
                 Ancho de todos los conductores, incluidos los de tensión y los seleccionados.
+              </FieldDescription>
+            </Field>
+
+            <Field>
+              <FieldLabel>Trazado de cables</FieldLabel>
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                size="sm"
+                value={settings.wireDraw}
+                onValueChange={(value) => {
+                  if (value) setSettings({ wireDraw: value as WireDraw });
+                }}
+              >
+                <ToggleGroupItem value="clics" aria-label="Trazado de cables con dos clics">
+                  Dos clics
+                </ToggleGroupItem>
+                <ToggleGroupItem value="arrastre" aria-label="Trazado de cables arrastrando">
+                  Arrastrar
+                </ToggleGroupItem>
+              </ToggleGroup>
+              <FieldDescription className="font-mono text-[11px]">
+                Dos clics: uno marca el inicio y otro el final. Arrastrar: apretá en el inicio,
+                dibujá el tramo y soltá en el destino.
               </FieldDescription>
             </Field>
 

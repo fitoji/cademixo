@@ -61,7 +61,7 @@ interface Props {
   onDragPreview: (op: DragOp | null) => void;
   onDragCommit: (op: DragOp) => void;
   onPlace: (x: number, y: number) => void;
-  /** Origen del cable que se está dibujando (primer clic). */
+  /** Origen del cable que se está dibujando (primer clic o apretón inicial). */
   wireStart: Point | null;
   /** Componentes energizados por la simulación. */
   live: Set<number>;
@@ -181,6 +181,8 @@ export function Canvas(props: Props): JSX.Element {
   const svgRef = useRef<SVGSVGElement | null>(null);
   /** Botón con el que arrancó el paneo: el central soltado sin arrastre centra. */
   const panButton = useRef<number | null>(null);
+  /** Arrastre de cable en curso (modo `arrastre`): el pointerup cierra el tramo. */
+  const wireDrag = useRef(false);
   const [view, setView] = useState<View>({ x: 0, y: 0, k: 4 });
   /** Las pistas de teclado dejaron de ser una barra fija: se piden desde el dock. */
   const [hintsOpen, setHintsOpen] = useState(false);
@@ -327,7 +329,9 @@ export function Canvas(props: Props): JSX.Element {
   // vez de calcularlos por separado.
   const network = useMemo(() => buildNetwork(records, 'canvas'), [records]);
   const pins = network.pins;
-  const cableMode = useSyncExternalStore(subscribeSettings, getSettings, getSettings).cableHandling;
+  const settingsSnapshot = useSyncExternalStore(subscribeSettings, getSettings, getSettings);
+  const cableMode = settingsSnapshot.cableHandling;
+  const wireDraw = settingsSnapshot.wireDraw;
   // Preview del gesto de mover: se dibuja desde acá y no toca el documento.
   const [movePreview, setMovePreview] = useState<{ dx: number; dy: number } | null>(null);
   // Datos del inicio del gesto: bornes, redes y grupos no cambian mientras se
@@ -734,6 +738,13 @@ export function Canvas(props: Props): JSX.Element {
         const wirePlacing = WIRE_TEMPLATES[placing] !== undefined;
         const s = wirePlacing || wireStart !== null ? snapped.point : snapPoint(world);
         onPlace(s.x, s.y);
+        // Con el trazado por arrastre, apretar fija el origen y soltar cierra el
+        // tramo: se captura el puntero para que el final pueda quedar fuera del
+        // lienzo. Sin origen previo, el primer apretón no cierra nada.
+        if (wirePlacing && wireDraw === 'arrastre' && wireStart === null) {
+          wireDrag.current = true;
+          svgRef.current!.setPointerCapture(e.pointerId);
+        }
       }
       return;
     }
@@ -849,6 +860,16 @@ export function Canvas(props: Props): JSX.Element {
   const onPointerUp = (e: React.PointerEvent): void => {
     const world = toWorld(e.clientX, e.clientY);
     const client = { x: e.clientX, y: e.clientY };
+    // Trazado por arrastre: soltar cierra el tramo en el punto imantado. Si no
+    // hubo recorrido, App descarta el origen y no queda cable a medio dibujar.
+    if (wireDrag.current) {
+      wireDrag.current = false;
+      const t = snapOf(world);
+      onPlace(t.point.x, t.point.y);
+      setHover(null);
+      setSnapMark(null);
+      return;
+    }
     // Botón central sin arrastre: un clic, no un paneo. Centra el proyecto
     // (el mismo encuadre que el primer ajuste) en lugar de mover la vista unos
     // píxeles a la nada.
@@ -867,6 +888,11 @@ export function Canvas(props: Props): JSX.Element {
    */
   const onGestureCancel = (): void => {
     panButton.current = null;
+    // El arrastre de cable interrumpido no deja un origen colgado.
+    if (wireDrag.current) {
+      wireDrag.current = false;
+      onCancel();
+    }
     dispatch(gesture, { type: 'cancel' });
   };
 
@@ -874,7 +900,9 @@ export function Canvas(props: Props): JSX.Element {
   // vértice enfocado, cable a medio dibujar, componente a colocar).
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key !== 'Escape' || gesture.kind === 'idle') return;
+      if (e.key !== 'Escape') return;
+      wireDrag.current = false;
+      if (gesture.kind === 'idle') return;
       dispatch(gesture, { type: 'cancel' });
     };
     window.addEventListener('keydown', onKey);

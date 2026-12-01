@@ -36,6 +36,7 @@ test('sin nada guardado valen los ajustes por defecto', () => {
     silenciado: false,
     sonidoMotor: true,
     cableHandling: 'actual',
+    wireDraw: 'clics',
   });
 });
 
@@ -58,6 +59,7 @@ test('un objeto parcial completa cada campo con su default', () => {
     silenciado: false,
     sonidoMotor: true,
     cableHandling: 'actual',
+    wireDraw: 'clics',
   });
   assert.deepEqual(parseSettings('{"autoCierre":true}'), {
     pinSize: 'normal',
@@ -69,6 +71,7 @@ test('un objeto parcial completa cada campo con su default', () => {
     silenciado: false,
     sonidoMotor: true,
     cableHandling: 'actual',
+    wireDraw: 'clics',
   });
 });
 
@@ -84,6 +87,7 @@ test('un valor desconocido cae sólo al default de su campo', () => {
     silenciado: false,
     sonidoMotor: true,
     cableHandling: 'actual',
+    wireDraw: 'clics',
   });
   assert.deepEqual(parseSettings('{"pinSize":"chico","wireWidth":"fino"}'), {
     pinSize: 'chico',
@@ -95,6 +99,7 @@ test('un valor desconocido cae sólo al default de su campo', () => {
     silenciado: false,
     sonidoMotor: true,
     cableHandling: 'actual',
+    wireDraw: 'clics',
   });
 });
 
@@ -111,6 +116,7 @@ test('un tipo equivocado cae sólo al default de su campo', () => {
     silenciado: false,
     sonidoMotor: true,
     cableHandling: 'actual',
+    wireDraw: 'clics',
   });
 });
 
@@ -132,6 +138,7 @@ test('serializar y volver a parsear devuelve los mismos ajustes', () => {
       silenciado: true,
       sonidoMotor: true,
       cableHandling: 'actual',
+      wireDraw: 'clics',
     },
     {
       pinSize: 'grande',
@@ -143,6 +150,7 @@ test('serializar y volver a parsear devuelve los mismos ajustes', () => {
       silenciado: false,
       sonidoMotor: false,
       cableHandling: 'actual',
+      wireDraw: 'clics',
     },
   ] as const;
   for (const settings of values) {
@@ -158,6 +166,7 @@ test('serializar y volver a parsear devuelve los mismos ajustes', () => {
     silenciado: true,
     sonidoMotor: true,
     cableHandling: 'actual',
+    wireDraw: 'clics',
   });
   assert.deepEqual(JSON.parse(text), {
     pinSize: 'grande',
@@ -169,6 +178,7 @@ test('serializar y volver a parsear devuelve los mismos ajustes', () => {
     silenciado: true,
     sonidoMotor: true,
     cableHandling: 'actual',
+    wireDraw: 'clics',
   });
 });
 
@@ -201,6 +211,7 @@ test('una orientación inválida cae a horizontal sin tocar los otros campos', (
     silenciado: false,
     sonidoMotor: true,
     cableHandling: 'actual',
+    wireDraw: 'clics',
   });
 });
 
@@ -316,6 +327,7 @@ test('sin storage el store arranca en los defaults y avisa sólo al cambiar', ()
     silenciado: false,
     sonidoMotor: true,
     cableHandling: 'actual',
+    wireDraw: 'clics',
   });
   assert.equal(avisos, 1);
 
@@ -330,6 +342,7 @@ test('sin storage el store arranca en los defaults y avisa sólo al cambiar', ()
     silenciado: false,
     sonidoMotor: true,
     cableHandling: 'actual',
+    wireDraw: 'clics',
   });
   assert.equal(avisos, 2);
 
@@ -375,6 +388,7 @@ test('setSettings persiste el objeto mezclado bajo la clave y no escribe si nada
       silenciado: false,
       sonidoMotor: true,
       cableHandling: 'actual',
+      wireDraw: 'clics',
     });
     assert.equal(store.get(SETTINGS_KEY), serializeSettings(getSettings()));
 
@@ -442,6 +456,7 @@ test('un localStorage viejo sin los sonidos sigue funcionando con los defaults',
     silenciado: false,
     sonidoMotor: true,
     cableHandling: 'actual',
+    wireDraw: 'clics',
   });
   // Interfaz, simulación y motor suenan de entrada.
   assert.equal(parseSettings('{}').sonidosInterfaz, true);
@@ -461,6 +476,7 @@ test('un valor que no es booleano cae sólo al default de su campo de sonido', (
     silenciado: false,
     sonidoMotor: true,
     cableHandling: 'actual',
+    wireDraw: 'clics',
   });
   // El campo inválido no arrastra al otro: el que vale, se respeta.
   assert.deepEqual(parseSettings('{"sonidosInterfaz":null,"sonidosSimulacion":true}'), {
@@ -486,6 +502,7 @@ test('un localStorage sin el mute parsea con el sonido prendido', () => {
     silenciado: false,
     sonidoMotor: true,
     cableHandling: 'actual',
+    wireDraw: 'clics',
   });
 });
 
@@ -506,6 +523,7 @@ test('un valor que no es booleano en el mute cae sólo al default de ese campo',
     silenciado: false,
     sonidoMotor: true,
     cableHandling: 'actual',
+    wireDraw: 'clics',
   });
 });
 
@@ -526,6 +544,7 @@ test('un localStorage sin el zumbido del motor lo deja prendido', () => {
     silenciado: false,
     sonidoMotor: true,
     cableHandling: 'actual',
+    wireDraw: 'clics',
   });
   // Y el interruptor guardado vuelve tal cual.
   assert.equal(parseSettings('{"sonidoMotor":true}').sonidoMotor, true);
@@ -546,6 +565,7 @@ test('un valor que no es booleano en el zumbido cae sólo al default de ese camp
     silenciado: true,
     sonidoMotor: true,
     cableHandling: 'actual',
+    wireDraw: 'clics',
   });
 });
 
@@ -565,6 +585,27 @@ test('un manejo de cables desconocido cae a Actual sin tocar los demás campos',
   assert.deepEqual(parseSettings('{"cableHandling":"diagonal"}'), DEFAULT_SETTINGS);
   assert.deepEqual(parseSettings('{"cableHandling":3}'), DEFAULT_SETTINGS);
   assert.deepEqual(parseSettings('{"cableHandling":null,"pinSize":"grande"}'), {
+    ...DEFAULT_SETTINGS,
+    pinSize: 'grande',
+  });
+});
+
+// --- Forma de dibujar cables ----------------------------------------------
+
+test('la forma de dibujar cables es por dos clics y persiste el arrastre', () => {
+  assert.equal(DEFAULT_SETTINGS.wireDraw, 'clics');
+  assert.equal(parseSettings(null).wireDraw, 'clics');
+  assert.equal(parseSettings('{}').wireDraw, 'clics');
+  assert.equal(parseSettings('{"wireDraw":"arrastre"}').wireDraw, 'arrastre');
+  const saved = serializeSettings({ ...DEFAULT_SETTINGS, wireDraw: 'arrastre' });
+  assert.equal(JSON.parse(saved).wireDraw, 'arrastre');
+  assert.equal(parseSettings(saved).wireDraw, 'arrastre');
+});
+
+test('una forma de dibujar cables desconocida cae a dos clics sin tocar los demás campos', () => {
+  assert.deepEqual(parseSettings('{"wireDraw":"linea"}'), DEFAULT_SETTINGS);
+  assert.deepEqual(parseSettings('{"wireDraw":3}'), DEFAULT_SETTINGS);
+  assert.deepEqual(parseSettings('{"wireDraw":null,"pinSize":"grande"}'), {
     ...DEFAULT_SETTINGS,
     pinSize: 'grande',
   });

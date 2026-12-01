@@ -1686,6 +1686,12 @@ export function App(): JSX.Element {
           setWireStart({ x, y });
           return;
         }
+        // Soltar o hacer clic sobre el mismo punto no forma un cable: se
+        // descarta el origen y la herramienta sigue armada para reintentar.
+        if (Math.abs(wireStart.x - x) < 0.01 && Math.abs(wireStart.y - y) < 0.01) {
+          setWireStart(null);
+          return;
+        }
         const from = wireStart;
         setWireStart(null);
         setState((s) => {
