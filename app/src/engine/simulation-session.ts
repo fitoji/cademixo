@@ -47,6 +47,12 @@ export interface ManagedHandle {
   execute(request: EngineRequest): Promise<EngineResponse>;
   /** Resuelve `true` sólo cuando el ejecutor terminó de verdad (no al pedirlo). */
   terminate(): Promise<boolean>;
+  /**
+   * Señal opcional de salida real del ejecutor (esperada o no). La sesión la
+   * observa para retirar el handle apenas termina, sin esperar un deadline.
+   * No reemplaza a `terminate`: `terminate` la pide, `exit` la observa.
+   */
+  readonly exit?: Promise<void>;
 }
 
 /** Fábrica de handles: cada `create` arranca un ejecutor nuevo desde cero. */
@@ -291,8 +297,34 @@ export class SimulationSession {
 
   private acquireHandle(): ManagedHandle | null {
     if (!this.available()) return null;
-    if (this.handle === null) this.handle = this.managed!.create();
+    if (this.handle === null) {
+      const handle = this.managed!.create();
+      this.handle = handle;
+      // Salida real (esperada o no): se retira ya, con salida confirmada.
+      handle.exit?.then(
+        () => this.handleExited(handle),
+        () => this.handleExited(handle),
+      );
+    }
     return this.handle;
+  }
+
+  /**
+   * El ejecutor terminó por su cuenta: se retira en el acto. La salida observada
+   * es confirmación suficiente para aceptar un handle nuevo; nunca se reutiliza
+   * el que murió.
+   */
+  private handleExited(handle: ManagedHandle): void {
+    if (this.handle !== null && this.handle.id === handle.id) {
+      this.handle = null;
+      this.loaded = null;
+      this.lastAccepted = null;
+    }
+    if (this.retiring === null) {
+      this.retiring = { id: handle.id, confirmed: true };
+    } else if (this.retiring.id === handle.id) {
+      this.retiring.confirmed = true;
+    }
   }
 
   /**
