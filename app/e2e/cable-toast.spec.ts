@@ -33,7 +33,7 @@ test('los conflictos del modo ortogonal salen en un toast abajo', async ({ page 
 test('el dock alterna el modo ortogonal y lo conserva al recargar', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Activar estilo moderno' }).click();
+  await page.getByLabel('Tema visual').selectOption('moderno');
 
   const toggle = page.getByRole('button', { name: 'Cables ortogonales (Wybrow)' });
   await expect(toggle).toBeVisible();

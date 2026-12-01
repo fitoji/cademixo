@@ -400,7 +400,7 @@ test('the simulate control keeps its label only in the modern style', async ({ p
   await expect(simulate).toBeVisible();
   await expect(simulate).toHaveText('');
 
-  await page.getByRole('button', { name: 'Activar estilo moderno' }).click();
+  await page.getByLabel('Tema visual').selectOption('moderno');
   await expect(simulate).toHaveText('Simular');
 });
 
@@ -441,7 +441,7 @@ test('las pistas del lienzo muestran las teclas de la plataforma, no glyphs de A
   await expect(hints).toContainText('Backspace');
   await expect(hints).not.toContainText('⌫');
 
-  await page.getByRole('button', { name: 'Activar estilo moderno' }).click();
+  await page.getByLabel('Tema visual').selectOption('moderno');
   await page.getByRole('button', { name: 'Ajustar a la ventana' }).hover();
   await expect(page.getByRole('tooltip')).toContainText('Ctrl+0');
   await expect(page.getByRole('tooltip')).not.toContainText('⌘0');
@@ -540,7 +540,7 @@ test('the default wire thickness reaches the canvas', async ({ page }) => {
 
   await expect.poll(strokeWidth).toBeCloseTo(0.12, 3);
 
-  await page.getByRole('button', { name: 'Activar estilo moderno' }).click();
+  await page.getByLabel('Tema visual').selectOption('moderno');
   await expect.poll(strokeWidth).toBeCloseTo(0.34, 3);
 });
 
@@ -557,7 +557,7 @@ test('el chrome flotante y el inspector plegable son del estilo moderno', async 
   await expect(page.locator('details')).toHaveCount(0);
   await expect(page.locator('summary')).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Activar estilo moderno' }).click();
+  await page.getByLabel('Tema visual').selectOption('moderno');
 
   // Moderno: grilla e imán son estados, no acciones.
   const grid = page.getByRole('button', { name: 'Grilla' });
@@ -578,9 +578,48 @@ test('el chrome flotante y el inspector plegable son del estilo moderno', async 
   await expect(section).toHaveAttribute('open', '');
 });
 
+test('Neon guarda el tema y reutiliza los comandos del lienzo en una rueda', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  const theme = page.getByLabel('Tema visual');
+  const root = page.locator('html');
+  await expect(theme).toHaveValue('clasico');
+  await page.getByRole('button', { name: 'Cambiar a modo día' }).click();
+  await expect(root).not.toHaveClass(/\bdark\b/);
+
+  await theme.selectOption('neon');
+  await expect(root).toHaveClass(/\bneon\b/);
+  await expect(root).toHaveCSS('color-scheme', 'dark');
+  const wheel = page.getByRole('toolbar', { name: 'Comandos del lienzo' });
+  await expect(wheel).toHaveCSS('border-radius', '50%');
+  const grid = wheel.getByRole('button', { name: 'Grilla' });
+  const snap = wheel.getByRole('button', { name: 'Imán a bornes' });
+  await grid.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(snap).toBeFocused();
+  await expect(snap).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Space');
+  await expect(snap).toHaveAttribute('aria-pressed', 'false');
+  await grid.click();
+  await expect(grid).toHaveAttribute('aria-pressed', 'false');
+  await wheel.getByRole('button', { name: 'Atajos y gestos' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+
+  await page.reload();
+  await expect(theme).toHaveValue('neon');
+  await expect(wheel).toBeVisible();
+  await theme.selectOption('moderno');
+  await expect(root).toHaveClass(/\bmoderno\b/);
+  await expect(root).not.toHaveClass(/\bdark\b/);
+  await expect(wheel).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Grilla' })).toBeVisible();
+  await theme.selectOption('clasico');
+  await expect(page.getByRole('button', { name: 'Grilla' })).toHaveCount(0);
+});
+
 test('el zoom flotante del moderno mueve la escala del lienzo', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Activar estilo moderno' }).click();
+  await page.getByLabel('Tema visual').selectOption('moderno');
 
   // La píldora de zoom de la esquina inferior derecha ya no existe: el
   // porcentaje vive en el cluster flotante de abajo a la izquierda.
@@ -600,7 +639,7 @@ test('el zoom flotante del moderno mueve la escala del lienzo', async ({ page })
 
 test('el inspector recuerda qué secciones plegaste', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Activar estilo moderno' }).click();
+  await page.getByLabel('Tema visual').selectOption('moderno');
 
   const target = await findDraggableComponent(page);
   await page.mouse.click(target.x, target.y);
@@ -612,8 +651,8 @@ test('el inspector recuerda qué secciones plegaste', async ({ page }) => {
 
   // Cambiar de estilo desmonta el inspector entero; al volver, la sección sigue
   // plegada, que es lo que el usuario pidió al plegarla.
-  await page.getByRole('button', { name: 'Activar estilo clásico' }).click();
-  await page.getByRole('button', { name: 'Activar estilo moderno' }).click();
+  await page.getByLabel('Tema visual').selectOption('clasico');
+  await page.getByLabel('Tema visual').selectOption('moderno');
 
   // El cambio de estilo mueve la paleta y con ella el lienzo, así que el punto
   // del primer clic ya no sirve: se vuelve a buscar el componente.
@@ -792,7 +831,7 @@ test('ocultar un borne y los nombres se refleja en el lienzo', async ({ page }) 
 
 test('la apertura de secciones se anima sólo en el moderno', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Activar estilo moderno' }).click();
+  await page.getByLabel('Tema visual').selectOption('moderno');
 
   const target = await findDraggableComponent(page);
   await page.mouse.click(target.x, target.y);

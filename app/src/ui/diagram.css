@@ -313,10 +313,10 @@
  * registro y el codo son dos registros que comparten vértice. SVG no tiene
  * radio de esquina en el trazo, así que `stroke-linejoin: round` sólo redondea
  * la costura entre el arco y los tramos rectos (medio ancho de cable); se deja
- * porque suaviza el empalme. El alcance es deliberadamente el estilo moderno:
+ * porque suaviza el empalme. Se aplica a Moderno y Neon:
  * el clásico imita el quiebre seco de CADe_SIMU.
  */
-:root.moderno .wire {
+:root:is(.moderno, .neon) .wire {
   stroke-linejoin: round;
 }
 

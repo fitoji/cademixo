@@ -9,13 +9,13 @@ import {
   FilePlusIcon,
   FileTextIcon,
   Grid3x3Icon,
-  LayersIcon,
+  LayoutTemplateIcon,
   MagnetIcon,
   Maximize2Icon,
+  MonitorIcon,
   MoonIcon,
   PaletteIcon,
   PlayIcon,
-  SparklesIcon,
   SquareIcon,
   FlipHorizontal2Icon,
   FlipVertical2Icon,
@@ -24,6 +24,7 @@ import {
   RotateCwIcon,
   SaveAllIcon,
   SaveIcon,
+  SparklesIcon,
   SunIcon,
   Table2Icon,
   Trash2Icon,
@@ -202,6 +203,7 @@ import { getSettings, setSettings, subscribeSettings, wireStroke } from './setti
 import {
   applyAppearance,
   panelesForStyle,
+  parseStyle,
   persistMode,
   persistStyle,
   readMode,
@@ -297,6 +299,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   const [zoom, setZoom] = useState(4);
   const [mode, setMode] = useState<Mode>(readMode);
   const [styleMode, setStyleMode] = useState<StyleMode>(readStyle);
+  const floatingChrome = styleMode !== 'clasico';
   const scope = useSyncExternalStore(subscribeScope, getScope, getScope);
   const settings = useSyncExternalStore(subscribeSettings, getSettings, getSettings);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -2249,28 +2252,35 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
                   </MenubarItem>
                 </MenubarGroup>
                 <MenubarSeparator />
-                <MenubarLabel>Estilo</MenubarLabel>
+                <MenubarLabel>Estilos</MenubarLabel>
                 <MenubarRadioGroup
                   value={styleMode}
                   onValueChange={(value) => setStyleMode(value as StyleMode)}
                 >
+                  <MenubarRadioItem value="moderno">
+                    <LayoutTemplateIcon />
+                    Moderno
+                  </MenubarRadioItem>
                   <MenubarRadioItem value="clasico">
-                    <LayersIcon />
+                    <MonitorIcon />
                     Clásico
                   </MenubarRadioItem>
-                  <MenubarRadioItem value="moderno">
+                  <MenubarRadioItem value="neon">
                     <SparklesIcon />
-                    Moderno
+                    Neon
                   </MenubarRadioItem>
                 </MenubarRadioGroup>
                 <MenubarSeparator />
-                <MenubarLabel>Tema</MenubarLabel>
-                <MenubarRadioGroup value={mode} onValueChange={(value) => setMode(value as Mode)}>
-                  <MenubarRadioItem value="light">
+                <MenubarLabel>Modo de color</MenubarLabel>
+                <MenubarRadioGroup
+                  value={styleMode === 'neon' ? 'dark' : mode}
+                  onValueChange={(value) => setMode(value as Mode)}
+                >
+                  <MenubarRadioItem value="light" disabled={styleMode === 'neon'}>
                     <SunIcon />
                     Modo día
                   </MenubarRadioItem>
-                  <MenubarRadioItem value="dark">
+                  <MenubarRadioItem value="dark" disabled={styleMode === 'neon'}>
                     <MoonIcon />
                     Modo noche
                   </MenubarRadioItem>
@@ -2372,7 +2382,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
             <TooltipTrigger asChild>
               <Button
                 variant="ghost"
-                size={styleMode === 'moderno' ? 'sm' : 'icon-sm'}
+                size={floatingChrome ? 'sm' : 'icon-sm'}
                 className={cn(
                   running
                     ? 'bg-red-500/15 text-red-700 hover:bg-red-500/25 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300'
@@ -2384,7 +2394,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
               >
                 {/* En clásico el chrome imita CADe: el control es sólo el icono y el
                     rótulo lo da el tooltip + aria-label. En moderno lleva texto. */}
-                {styleMode === 'moderno' ? (
+                {floatingChrome ? (
                   <>
                     {running ? <SquareIcon data-icon="inline-start" /> : <PlayIcon data-icon="inline-start" />}
                     {running ? 'Detener' : 'Simular'}
@@ -2420,33 +2430,30 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
             <TooltipContent>{settings.silenciado ? 'Activar sonido' : 'Silenciar'}</TooltipContent>
           </Tooltip>
 
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={
-                  styleMode === 'clasico' ? 'Activar estilo moderno' : 'Activar estilo clásico'
-                }
-                aria-pressed={styleMode === 'moderno'}
-                onClick={() => setStyleMode(styleMode === 'clasico' ? 'moderno' : 'clasico')}
-              >
-                {styleMode === 'clasico' ? <SparklesIcon /> : <LayersIcon />}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>{styleMode === 'clasico' ? 'Estilo moderno' : 'Estilo clásico'}</TooltipContent>
-          </Tooltip>
+          <label htmlFor="ui-theme" className="sr-only">Tema visual</label>
+          <select
+            id="ui-theme"
+            name="ui-theme"
+            value={styleMode}
+            onChange={(event) => setStyleMode(parseStyle(event.currentTarget.value))}
+            className="h-7 shrink-0 rounded-md border border-input bg-background px-1.5 text-xs text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <option value="moderno">Moderno</option>
+            <option value="clasico">Clásico</option>
+            <option value="neon">Neon</option>
+          </select>
 
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
                 variant="ghost"
                 size="icon-sm"
-                aria-label={mode === 'dark' ? 'Cambiar a modo día' : 'Cambiar a modo noche'}
-                aria-pressed={mode === 'light'}
+                aria-label={styleMode === 'neon' ? 'Neon usa modo noche' : mode === 'dark' ? 'Cambiar a modo día' : 'Cambiar a modo noche'}
+                aria-pressed={styleMode !== 'neon' && mode === 'light'}
+                disabled={styleMode === 'neon'}
                 onClick={() => setMode(mode === 'dark' ? 'light' : 'dark')}
               >
-                {mode === 'dark' ? <SunIcon /> : <MoonIcon />}
+                {styleMode !== 'neon' && mode === 'dark' ? <SunIcon /> : <MoonIcon />}
               </Button>
             </TooltipTrigger>
             <TooltipContent>{mode === 'dark' ? 'Modo día' : 'Modo noche'}</TooltipContent>
@@ -2507,7 +2514,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
                 reversedWires={reversedWires}
                 closedContacts={closedContacts}
                 simulating={running}
-                cornerRadius={styleMode === 'moderno' ? WIRE_CORNER_RADIUS : 0}
+                cornerRadius={floatingChrome ? WIRE_CORNER_RADIUS : 0}
                 highlight={highlight}
                 onZoom={setZoom}
                 onInsertVertex={onInsertVertex}
@@ -2517,7 +2524,8 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
                 onToggleGrid={() => setShowGrid((on) => !on)}
                 onToggleSnap={() => setSnap((on) => !on)}
                 onShortcuts={openShortcuts}
-                floatingChrome={styleMode === 'moderno'}
+                floatingChrome={floatingChrome}
+                radialDock={styleMode === 'neon'}
               />
             </ResizablePanel>
 
@@ -2608,7 +2616,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
             onAddJunction={(x, y) => setState(addJunction(state, x, y, JUNCTION_TEMPLATE ?? undefined))}
             onRemoveJunction={(id) => setState((s) => (s ? removeJunction(s, id) : s))}
             onFocusFinding={(f) => setHighlight({ ids: f.ids, at: f.at ?? null })}
-            collapsibleSections={styleMode === 'moderno'}
+            collapsibleSections={floatingChrome}
             view={sheetView}
             componentShortcut={shortcutTarget?.keys ?? null}
             canAssignShortcut={shortcutTarget !== null}

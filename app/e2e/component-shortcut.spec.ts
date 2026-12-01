@@ -231,7 +231,7 @@ test('el dock muestra atajos generales y los del plano abierto', async ({ page }
   await page.locator('button[data-slot="component-shortcut"]').click();
   await page.keyboard.press('q');
 
-  await page.getByRole('button', { name: 'Activar estilo moderno' }).click();
+  await page.getByLabel('Tema visual').selectOption('moderno');
   await page.getByRole('button', { name: 'Atajos y gestos' }).click();
 
   const dialog = page.getByRole('dialog');

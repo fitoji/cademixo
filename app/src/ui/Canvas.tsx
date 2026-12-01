@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { JSX, RefObject } from 'react';
-import { Grid3x3Icon, KeyboardIcon, MagnetIcon, MaximizeIcon, MinusIcon, PlusIcon, RouteIcon } from 'lucide-react';
+import type { JSX, KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react';
+import { Grid3x3Icon, KeyboardIcon, MagnetIcon, MaximizeIcon, MinusIcon, MousePointer2Icon, PlusIcon, RouteIcon } from 'lucide-react';
 import { GEOMETRY, baseBoxOf, boundsOf, boxOf, wirePoints, type CadeRecordModel, type WirePoints } from '../model/project.ts';
 import { resolveSymbol } from '../symbols/library.ts';
 import { shapesBounds } from '../symbols/draw.ts';
@@ -33,6 +33,8 @@ import { useShortcutHint } from './shortcuts.ts';
 import { getBindings, subscribeBindings } from './shortcut-bindings.ts';
 import { TitleBlockLayer } from './TitleBlockLayer.tsx';
 import type { SheetLayout } from '../model/title-block-layout.ts';
+
+const nativeToolbarFocus = typeof HTMLElement !== 'undefined' && 'focusGroup' in HTMLElement.prototype;
 
 export interface View {
   x: number;
@@ -104,6 +106,7 @@ interface Props {
    * lienzo: llega como prop, igual que `cornerRadius`.
    */
   floatingChrome: boolean;
+  radialDock?: boolean;
 }
 
 const MIN_K = 0.25;
@@ -181,6 +184,7 @@ export function Canvas(props: Props): JSX.Element {
     onToggleSnap,
     onShortcuts,
     floatingChrome,
+    radialDock = false,
   } = props;
 
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -189,6 +193,25 @@ export function Canvas(props: Props): JSX.Element {
   /** Arrastre de cable en curso (modo `arrastre`): el pointerup cierra el tramo. */
   const wireDrag = useRef(false);
   const [view, setView] = useState<View>({ x: 0, y: 0, k: 4 });
+  const [dockFocus, setDockFocus] = useState(0);
+  const dockTabIndex = (index: number) => radialDock && !nativeToolbarFocus ? (index === dockFocus ? 0 : -1) : undefined;
+  const moveDockFocus = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (!radialDock || nativeToolbarFocus || !(event.target instanceof HTMLButtonElement)) return;
+    const buttons = Array.from(event.currentTarget.querySelectorAll('button'));
+    const index = buttons.indexOf(event.target);
+    if (index < 0) return;
+    const rtl = getComputedStyle(event.currentTarget).direction === 'rtl';
+    let next: number;
+    switch (event.key) {
+      case 'ArrowRight': next = index + (rtl ? -1 : 1); break;
+      case 'ArrowLeft': next = index + (rtl ? 1 : -1); break;
+      case 'Home': next = 0; break;
+      case 'End': next = buttons.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    buttons[(next + buttons.length) % buttons.length]?.focus();
+  };
   /** Las pistas de teclado dejaron de ser una barra fija: se piden desde el dock. */
   // Hints del registro compartido, con las teclas que el usuario tenga guardadas.
   const bindings = useSyncExternalStore(subscribeBindings, getBindings, getBindings);
@@ -962,7 +985,10 @@ export function Canvas(props: Props): JSX.Element {
   );
 
   return (
-    <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-background">
+    <div
+      data-canvas-chrome={radialDock ? 'neon' : undefined}
+      className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
+    >
       <svg
         ref={(node) => {
           svgRef.current = node;
@@ -1067,20 +1093,38 @@ export function Canvas(props: Props): JSX.Element {
         </button>
       </div>
 
-      <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-lg border border-border bg-card p-0.5 shadow-float">
+      <div
+        data-layout={radialDock ? 'radial' : 'linear'}
+        className="canvas-command-dock absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-lg border border-border bg-card p-0.5 shadow-float"
+        role={radialDock ? 'toolbar' : undefined}
+        aria-label={radialDock ? 'Comandos del lienzo' : undefined}
+        {...(radialDock ? { focusgroup: 'toolbar wrap' } : {})}
+        onKeyDown={moveDockFocus}
+        onFocus={(event) => {
+          if (!radialDock || nativeToolbarFocus || !(event.target instanceof HTMLButtonElement)) return;
+          const index = Array.from(event.currentTarget.querySelectorAll('button')).indexOf(event.target);
+          if (index >= 0) setDockFocus(index);
+        }}
+      >
+        {radialDock && (
+          <div className="canvas-command-hub" aria-hidden="true"><MousePointer2Icon className="size-5" /></div>
+        )}
         <DockButton
+          tabIndex={dockTabIndex(0)}
           pressed={showGrid}
           onClick={onToggleGrid}
           label="Grilla"
           icon={<Grid3x3Icon className="size-3.5" />}
         />
         <DockButton
+          tabIndex={dockTabIndex(1)}
           pressed={snap}
           onClick={onToggleSnap}
           label="Imán a bornes"
           icon={<MagnetIcon className="size-3.5" />}
         />
         <DockButton
+          tabIndex={dockTabIndex(2)}
           pressed={cableMode === 'ortogonal'}
           onClick={() =>
             setSettings({ cableHandling: cableMode === 'ortogonal' ? 'actual' : 'ortogonal' })
@@ -1090,12 +1134,14 @@ export function Canvas(props: Props): JSX.Element {
         />
         <span className="mx-0.5 h-4 w-px bg-border" aria-hidden="true" />
         <DockButton
+          tabIndex={dockTabIndex(3)}
           onClick={onFit}
           label="Ajustar a la ventana"
           shortcut={fitHint}
           icon={<MaximizeIcon className="size-3.5" />}
         />
         <DockButton
+          tabIndex={dockTabIndex(4)}
           onClick={onShortcuts}
           label="Atajos y gestos"
           icon={<KeyboardIcon className="size-3.5" />}
@@ -1126,12 +1172,14 @@ export function Canvas(props: Props): JSX.Element {
  */
 function DockButton({
   pressed,
+  tabIndex,
   onClick,
   label,
   shortcut,
   icon,
 }: {
   pressed?: boolean;
+  tabIndex?: number;
   onClick: () => void;
   label: string;
   /** Atajo real de la acción, si lo tiene. No se inventa uno por simetría. */
@@ -1145,6 +1193,7 @@ function DockButton({
           type="button"
           aria-label={label}
           aria-pressed={pressed}
+          tabIndex={tabIndex}
           onClick={onClick}
           className={`grid size-7 place-items-center rounded-md transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none ${
             pressed === true

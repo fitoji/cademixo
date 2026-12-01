@@ -3,14 +3,17 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
     <title>cadeMixo</title>
     <link rel="icon" type="image/png" href="/src/electro-simulador.png" />
     <script>
-      // Antes del primer paint: si el usuario eligió modo día, evitamos el flash oscuro.
+      // Apply the stored appearance before the first paint to avoid a flash.
       try {
-        if (localStorage.getItem('simuelectro:mode') === 'light') {
-          document.documentElement.classList.remove('dark');
-        }
+        const style = localStorage.getItem('simuelectro:estilo');
+        const root = document.documentElement;
+        root.classList.toggle('moderno', style === 'moderno');
+        root.classList.toggle('neon', style === 'neon');
+        root.classList.toggle('dark', style === 'neon' || localStorage.getItem('simuelectro:mode') !== 'light');
       } catch {}
     </script>
   </head>

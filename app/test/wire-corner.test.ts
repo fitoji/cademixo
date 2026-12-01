@@ -168,15 +168,16 @@ test('todos los segmentos reciben un camino, redondeados o no (S7)', () => {
 
 /**
  * S3: el estilo decide. El módulo es puro y no conoce el DOM, así que la
- * costura se verifica en el cableado: clásico pide radio 0 y moderno el radio
- * del módulo, y el lienzo usa el módulo para el `d` de los cables.
+ * costura se verifica en el cableado: clásico pide radio 0 y los estilos
+ * flotantes (moderno y neon) el radio del módulo, y el lienzo usa el módulo
+ * para el `d` de los cables.
  */
-test('sólo el estilo moderno pide esquinas redondeadas (S3)', () => {
+test('los estilos flotantes piden esquinas redondeadas (S3)', () => {
   const here = dirname(fileURLToPath(import.meta.url));
   const app = readFileSync(join(here, '..', 'src', 'ui', 'App.tsx'), 'utf8');
   const canvas = readFileSync(join(here, '..', 'src', 'ui', 'Canvas.tsx'), 'utf8');
 
-  assert.match(app, /cornerRadius=\{styleMode === 'moderno' \? WIRE_CORNER_RADIUS : 0\}/);
+  assert.match(app, /cornerRadius=\{floatingChrome \? WIRE_CORNER_RADIUS : 0\}/);
   assert.match(canvas, /wireCornerPaths\(/);
   // El camino redondeado manda en el render; el preview de movimiento lo
   // reemplaza por los extremos del delta sólo mientras dura el gesto.
