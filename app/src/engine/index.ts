@@ -12,6 +12,7 @@ export {
   TypeScriptEngine,
   buildCircuit,
   runSimulation,
+  toSimulationFault,
   type SimulationRunInput,
   type SimulationRunOutcome,
 } from './runtime.ts';

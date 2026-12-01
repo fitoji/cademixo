@@ -13,6 +13,7 @@ import { createEditor, projectOf } from '../src/editor/state.ts';
 import { buildNetwork } from '../src/editor/network.ts';
 import { circuitFrom } from '../src/sim/circuit.ts';
 import { buildCircuit } from '../src/engine/runtime.ts';
+import { TypeScriptEngine } from '../src/engine/runtime.ts';
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), 'fixtures');
 const FIXTURE = readFileSync(join(FIXTURES, 'motor_con_inversion_giro.cad'), 'latin1');
@@ -50,4 +51,26 @@ test('sin alimentación el circuito sigue siendo nulo, con o sin red reutilizada
   const reused = circuitFrom(records, { openRecords: open, network });
 
   assert.equal(reused === null, own === null, 'la decisión de alimentación no cambia');
+});
+
+test('el motor TS reutiliza la red del documento que le provee la app', () => {
+  const records = projectOf(createEditor(FIXTURE)).records;
+  const network = buildNetwork(records);
+  const engine = new TypeScriptEngine({ network: () => network });
+
+  const built = engine.buildCircuit({ records, openRecords: new Set<number>() });
+
+  assert.ok(built !== null, 'el fixture tiene alimentación');
+  // La identidad de la proyección prueba que se reutilizó y no se reconstruyó.
+  assert.equal(built.netlist.nodes, network.nodes);
+  assert.equal(built.netlist.segments, network.segments);
+});
+
+test('el motor TS sin red provista sigue armando el circuito', () => {
+  const records = projectOf(createEditor(FIXTURE)).records;
+  const engine = new TypeScriptEngine();
+
+  const built = engine.buildCircuit({ records, openRecords: new Set<number>() });
+
+  assert.ok(built !== null, 'el fixture tiene alimentación');
 });

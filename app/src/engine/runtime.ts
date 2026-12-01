@@ -9,16 +9,15 @@
 import { circuitFrom, type BuiltCircuit } from '../sim/circuit.ts';
 import type { Network } from '../editor/network.ts';
 import type { CadeRecordModel } from '../model/project.ts';
-import type { EngineCommand, EngineError, EngineRequest, EngineResponse, SimulationResult } from './types.ts';
+import type { EngineCommand, EngineError, EngineRequest, EngineResponse, FaultResult, SimulationResult } from './types.ts';
 import { validateEngineRequest } from './types.ts';
 import type { BuiltCircuitInput, CircuitSnapshot, SimInputs, SimDeviceWire } from './types.ts';
 import type { Engine } from './port.ts';
-import { detectFaults } from '../sim/faults.ts';
+import { detectFaults, type FaultNode, type SimulationFault } from '../sim/faults.ts';
 import { motorDirections } from '../sim/direction.ts';
 import { currentFlow } from '../sim/flow.ts';
 import { simulate } from '../sim/solver.ts';
 import type { SimState } from '../sim/solver.ts';
-import type { SimulationFault } from '../sim/faults.ts';
 
 /** Salida del caso de uso de simulación. */
 export interface SimulationRunOutcome {
@@ -61,6 +60,32 @@ function toCircuitSnapshot(built: BuiltCircuit): CircuitSnapshot {
   return { devices, supply: built.circuit.supply };
 }
 
+/**
+ * Traduce el fallo del contrato (`FaultResult`) al tipo de dominio usado por la
+ * UI (`SimulationFault`): mismos campos, culpa y nodo re-mapeados a los nombres
+ * internos del dominio. Un fallo `null` del contrato es `null` del dominio.
+ */
+export function toSimulationFault(fault: FaultResult | null): SimulationFault | null {
+  if (fault === null) return null;
+  return {
+    kind: fault.kind,
+    nets: fault.nets,
+    recordIds: [...fault.recordIds].sort((a, b) => a - b),
+    culprit: fault.culprit ? { recordId: fault.culprit.recordId, pins: fault.culprit.pins } : null,
+    tags: fault.tags,
+    shortNode: fault.shortNode
+      ? {
+          key: fault.shortNode.key,
+          sheet: fault.shortNode.sheet,
+          x: fault.shortNode.x,
+          y: fault.shortNode.y,
+          kind: fault.shortNode.kind as FaultNode['kind'],
+          records: [...fault.shortNode.records].sort((a, b) => a - b),
+        }
+      : null,
+  };
+}
+
 function toSimulationResult(outcome: SimulationRunOutcome): SimulationResult {
   return {
     energized: [...outcome.state.energized].sort(),
@@ -71,27 +96,7 @@ function toSimulationResult(outcome: SimulationRunOutcome): SimulationResult {
     oscillating: outcome.state.oscillating
       ? { energized: [...outcome.state.oscillating.energized].sort() }
       : null,
-    fault: outcome.fault
-      ? {
-          kind: outcome.fault.kind,
-          nets: outcome.fault.nets,
-          recordIds: [...outcome.fault.recordIds].sort((a, b) => a - b),
-          culprit: outcome.fault.culprit
-            ? { recordId: outcome.fault.culprit.recordId, pins: outcome.fault.culprit.pins }
-            : null,
-          tags: outcome.fault.tags,
-          shortNode: outcome.fault.shortNode
-            ? {
-                key: outcome.fault.shortNode.key,
-                sheet: outcome.fault.shortNode.sheet,
-                x: outcome.fault.shortNode.x,
-                y: outcome.fault.shortNode.y,
-                kind: outcome.fault.shortNode.kind,
-                records: [...outcome.fault.shortNode.records].sort((a, b) => a - b),
-              }
-            : null,
-        }
-      : null,
+    fault: toSimulationFault(outcome.fault),
     motorDirections: [...outcome.motorDirections.entries()]
       .map(([recordId, direction]) => ({ recordId, direction }))
       .sort((a, b) => a.recordId - b.recordId),
@@ -136,6 +141,16 @@ export function buildCircuit(input: BuiltCircuitInput, network?: Network): Built
  */
 export class TypeScriptEngine implements Engine {
   private loaded: { projectRevision: number; records: CadeRecordModel[]; built: BuiltCircuit } | null = null;
+  private readonly network: (() => Network | undefined) | undefined;
+
+  /**
+   * @param options.network Red ya construida del documento. El adaptador TS la
+   * reutiliza al armar el circuito en `load`; es una optimización in-process,
+   * fuera del contrato v1 (el wire nunca transporta la red).
+   */
+  constructor(options: { network?: () => Network | undefined } = {}) {
+    this.network = options.network;
+  }
 
   async execute(request: EngineRequest): Promise<EngineResponse> {
     const validation = validateEngineRequest(request);
@@ -176,6 +191,6 @@ export class TypeScriptEngine implements Engine {
   }
 
   buildCircuit(input: BuiltCircuitInput): BuiltCircuit | null {
-    return buildCircuit(input);
+    return buildCircuit(input, this.network?.());
   }
 }
