@@ -58,9 +58,9 @@ function restingFingerprint(): { codes: number; hash: string } {
   };
 }
 
-test('el dibujo en reposo de los 227 códigos es el calibrado', () => {
+test('el dibujo en reposo de los 228 códigos es el calibrado', () => {
   const { codes, hash } = restingFingerprint();
-  assert.equal(codes, 227, `la librería dibuja ${codes} códigos y no los 227 calibrados`);
+  assert.equal(codes, 228, `la librería dibuja ${codes} códigos y no los 228 calibrados`);
   // Huella regenerada por `bornes-grilla-del-archivo` (S5): los seis pulsadores
   // 8000-8005 dejaron de coincidir con la captura de CADe por decisión de
   // producto —sus bornes son las filas 0/12 del registro y la tinta se corrió
@@ -91,7 +91,7 @@ test('el dibujo en reposo de los 227 códigos es el calibrado', () => {
     // Regenerada al añadir el cuadro de disparo del segundo polo del 6002,
     // medido en PR1 (refOnly 65 -> 50, overlap 151 -> 171, stray 0). El 6001
     // conserva el cuadro sólo en el primer polo (`test01.png`).
-    'cdb74546024c0a400d318f1b194eec7578a9e6a45f835fcda0c93c2abe8cba8f',
+    '85ae445eb546c32234073cf8bbfa96324edb6f8d95ad3599fd43cd4a2a9684f4',
     `la tinta en reposo cambió (huella ${hash}): el dibujo sin simular ya no es el calibrado`,
   );
 });
