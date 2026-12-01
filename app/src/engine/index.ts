@@ -22,6 +22,12 @@ export {
   type LoadRequestInput,
   type SimulateRequestInput,
 } from './facade.ts';
+export {
+  SimulationSession,
+  type LoadSessionInput,
+  type SimulateSessionInput,
+  type SimulationSessionOptions,
+} from './simulation-session.ts';
 export { circuitFrom } from '../sim/circuit.ts';
 export { detectFaults, isSupplyCode } from '../sim/faults.ts';
 export type { SimulationFault } from '../sim/faults.ts';
