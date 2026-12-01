@@ -46,15 +46,52 @@ El montaje de referencia es:
 5. Pulsar **Stop** una sola vez y anotar qué documentos vuelven a edición.
 6. Repetir el punto 4 con `D1-B-renombrado.cad` en lugar de `D1-B.cad`.
 
-## Resultados (completar con la evidencia)
+## Resultados
 
 | Caso / variante | Modo y documento inicial | Bobina / contacto / piloto en OFF → ON → OFF | Documentos en Run / tras Stop | Evidencia y observaciones |
 | --- | --- | --- | --- | --- |
-| Control: igual / renombrado | | | | |
-| D1: B local | | | | |
-| D1: A activo | | | | |
-| D1: todos | | | | |
-| D1: todos, renombrado | | | | |
+| Control: igual / renombrado | `Simular todos`, D0 activo | No verificado: `F0` quedó abierto; `H_TEST` no se encendió | D0, D1-A y D1-B en Run | `D1-01`…`D1-04`; el control positivo queda pendiente |
+| D1: B local | — | No ejecutado | — | — |
+| D1: A activo | — | No ejecutado | — | — |
+| D1: todos | `Simular todos`, D0 activo | `S_TEST` conmutó en D0 **y en D1-A a la vez** | Los tres en Run; Stop deja los tres en edición | Ver abajo |
+| D1: todos, renombrado | — | No ejecutado | — | — |
+
+## Ejecución del 2026-12-02
+
+Tres documentos abiertos en una sola instancia: `D0-control.cad`, `D1-A.cad`
+y `D1-B.cad`. Modo: **Simular todos los documentos**. Las capturas se tomaron
+con `PrintWindow` sobre la ventana de CADe, así que valen aunque OpenCode esté
+al frente.
+
+Secuencia grabada (75+90 frames): Play → cerrar `Q1` en D0 → `S_TEST` en OFF 5 s
+→ ON 10 s → OFF 5 s → Stop.
+
+Hallazgos observados:
+
+1. **`Q1` se acopla entre archivos.** Al cerrar `Q1` en `D0-control.cad`, los
+   contactos `Q1` de `D0`, `D1-A` y `D1-B` se activaron (reporte directo del
+   usuario durante la corrida; en los frames `D1-02` y `D1-03` el `Q1` de D0 y
+   el de D1-A están cerrados).
+2. **`S_TEST` se acopla entre archivos.** Al accionar `S_TEST` en D0, el
+   `S_TEST` de `D1-A` conmutó también. En los frames `D1-03` (ON) y `D1-04`
+   (OFF) los dos símbolos cambian juntos.
+3. **El piloto `H_TEST` no se encendió** en ninguna captura. La causa observada
+   es que el fusible `F0` quedó abierto en D0: sin `F0` cerrado no hay
+   alimentación de la rama de mando, así que el control positivo del montaje
+   **no quedó validado**. No se puede afirmar todavía que el acoplamiento
+   alcance a la bobina y su contacto (el caso D1 completo).
+
+Conclusión preliminar: en `Simular todos los documentos` CADe propaga el
+**accionamiento** entre archivos por designador literal (visto en `Q1` y
+`S_TEST`). Falta cerrar `F0` y repetir para saber si esa propagación también
+energiza la bobina y mueve el contacto `-K_TEST` de B.
+
+## Evidencia
+
+- `evidencia/D1-01-sim-off.png`: simulación en Run, `S_TEST` en OFF.
+- `evidencia/D1-02-q1-cerrado.png`: `Q1` cerrado en D0 (y en D1-A).
+- `evidencia/D1-03-stest-on.png`: `S_TEST` ON en D0 y D1-A; `H_TEST` sigue apagado.
+- `evidencia/D1-04-stest-off.png`: `S_TEST` vuelve a OFF.
 
 Registrar también los fallos y los casos inconclusos. No convertir un resultado
 esperado en observado.
