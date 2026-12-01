@@ -141,7 +141,7 @@ test('geometría: posiciones documentadas estables', () => {
 test('classify: grupos de códigos', () => {
   assert.equal(classify(8), 'text');
   assert.equal(classify(20000), 'sheet-title');
-  assert.equal(classify(10501), 'config');
+  assert.equal(classify(10501), 'component');
   assert.equal(classify(2001), 'component');
   assert.equal(classify(4000), 'connection');
   assert.equal(classify(99999), 'unknown');

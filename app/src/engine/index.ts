@@ -36,6 +36,13 @@ export { circuitFrom } from '../sim/circuit.ts';
 export { detectFaults, isSupplyCode } from '../sim/faults.ts';
 export type { SimulationFault } from '../sim/faults.ts';
 export { isProtectionCode } from '../sim/netlist.ts';
+export {
+  buildConnections,
+  type ConnectionCircuit,
+  type ConnectionCircuitKind,
+  type ConnectionRow,
+  type ConnectionTerminal,
+} from '../sim/connections.ts';
 export { motorDirections } from '../sim/direction.ts';
 export { currentFlow } from '../sim/flow.ts';
 export { visualStatesOf, type VisualContext, type VisualState } from '../sim/visual.ts';

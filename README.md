@@ -2,7 +2,7 @@
 
 Simulador eléctrico con manejo de cables moderno, compatible con archivos de **CADe_SIMU** (`.cade` / `.cad`).
 
-**Versión actual:** 0.13.0 (release del 2026-11-27).
+**Versión actual:** 0.16.0 (release del 2026-11-28).
 
 ## Por qué existe
 
@@ -42,7 +42,7 @@ abrir/guardar   ver/dibujar  editar      simular      producto
 
 ### Dónde estamos
 
-Fecha: 2026-11-28 · rama `motor-frontera` · v0.13.0
+Fecha: 2026-11-28 · rama `main` · v0.16.0
 
 **Hecho**
 - ✅ Parser `.cade`/`.cad` con round-trip byte a byte (107 tests, 3 archivos reales).
@@ -57,8 +57,13 @@ Fecha: 2026-11-28 · rama `motor-frontera` · v0.13.0
 - ✅ Validaciones de red en vivo con acciones de arreglo.
 - ✅ Solver de contactores con enclavamiento y detección de lazos inestables, con simulación y avisos de fallo.
 - ✅ Extracción de netlist: aparatos agrupados por designador, redes por proyección.
+- ✅ **Tabla de conexiones** en **Ver**: una tabla por circuito (mando, fuerza), una fila por red con los bornes unidos, en el orden en que se lee el plano y con el retorno al final. Ver [tabla de conexiones](docs/tabla-conexiones.md).
 - ✅ **Barra de inserción de componentes**: teclear desde el lienzo, recorrer variantes con flechas, `Enter` prepara y el clic en el lienzo coloca. Misma búsqueda, catálogo y orden que la paleta. Flotante, arrastrable, acoplable al borde inferior y minimizable.
 - ✅ Dos mundos visuales (clásico y moderno) con modo día/noche y preferencias persistidas.
+- ✅ **Referencia de atajos**: el botón del lienzo abre un diálogo con los atajos globales, los gestos del lienzo y los atajos asignados a componentes del plano abierto.
+- ✅ **Manejo de cables al mover componentes**: en **Ver → Configuración** o el botón del lienzo se elige **Actual** o **Ortogonal (Wybrow)**. El modo ortogonal conserva los carriles escalonados, enruta alrededor de obstáculos y derivaciones interiores, y confirma sólo si los grupos de bornes no cambian; si no hay ruta válida, avisa el conflicto y deja el documento intacto.
+- ✅ **Guardado seguro de proyectos `.mixo`**: revisión verificada por relectura, apertura que rechaza sidecars inválidos sin reemplazar el documento y recuperación del dibujo como copia.
+- ✅ **Copias recuperables fuera del archivo candidato**: generación previa en IndexedDB antes de reemplazar, rotación sólo después de verificar la sucesora y menú «Recuperar versión…» que nunca repara el original. Ver [recuperación](docs/recuperacion-mixo.md).
 - ✅ **Frontera React ↔ motor**: contrato v1 serializable, runtime TypeScript y fachada; la UI ya no importa solver/netlist.
 
 **En curso (Fase 5)**
@@ -73,7 +78,8 @@ Fecha: 2026-11-28 · rama `motor-frontera` · v0.13.0
 **Siguiente**
 1. Fase 5: empaquetar la app para macOS y Windows.
 2. Corregir los tres fallos E2E preexistentes documentados y ampliar la cobertura de la barra de inserción.
-3. Prototipo Rust que pase la misma suite de conformidad del contrato y decisión final de transporte (worker/WASM/IPC).
+3. Fase 3 del guardado seguro (contrato de bytes v2 y port a Rust), anotada como feature futuro en `odd/tasks/guardado-seguro-mixo-fase3-pendiente.md`.
+4. Prototipo Rust que pase la misma suite de conformidad del contrato y decisión final de transporte (worker/WASM/IPC).
 
 Plan detallado con todas las tareas: [`odd/tasks/simuelectro.md`](odd/tasks/simuelectro.md).
 
@@ -166,10 +172,10 @@ La extracción de código es local con tree-sitter: no usa LLM ni API key. La pa
 
 ### Cómo se construyó el grafo actual
 
-1. Extracción AST de 307 archivos de código: 2.132 nodos y 6.762 aristas vinculadas a código.
+1. Extracción AST de 309 archivos de código: 2.147 nodos y 6.823 aristas vinculadas a código.
 2. Extracción semántica de 80 archivos Markdown (`docs/`, `odd/tasks/`, `plans/`): 355 nodos, 323 aristas y 12 hyperedges. Se excluyeron las bitmaps de reverse engineering y los assets de skills de terceros por coste y ruido; `tools/` (Ghidra) y `data/` (binario propietario) quedan fuera por `.gitignore`.
-3. Pase puente con 94 aristas explícitas docs ↔ código (8 `EXTRACTED`, 86 `INFERRED`). Quedan en la caché para sobrevivir a actualizaciones incrementales.
-4. Resultado: 2.711 nodos, 7.399 aristas y 145 comunidades.
+3. Pase puente con 94 aristas explícitas docs ↔ código (8 `EXTRACTED`, 86 `INFERRED`). Quedan en la caché local (no versionada) para sobrevivir a actualizaciones incrementales.
+4. Resultado: 2.726 nodos, 7.460 aristas y 152 comunidades.
 
 Actualizado el 2026-11-28 con `graphify update .`: se re-extrajo el código (incluida la nueva frontera `app/src/engine/`) y se conservó la capa semántica de documentación de la corrida anterior.
 
@@ -204,8 +210,8 @@ Salidas en `graphify-out/`:
 ### Limitaciones conocidas
 
 - El health check ya no reporta aristas colgantes ni colapsadas; quedan 4 self-loops del lado AST.
-- `GRAPH_REPORT.md` informa 307 archivos en el corpus, de los cuales solo 80 `.md` tienen extracción semántica; el resto entra por AST.
-- `graphify-out/` no está versionado: compartir el reporte o el HTML es decisión del equipo.
+- `GRAPH_REPORT.md` informa 309 archivos en el corpus, de los cuales solo 80 `.md` tienen extracción semántica; el resto entra por AST.
+- Se versionan `graph.json`, `graph.html` y `GRAPH_REPORT.md`. La caché incremental (`.graphify_*`, `cache/` y `manifest.json`) queda fuera: contiene rutas absolutas y timestamps de esta máquina.
 
 ## Barra de inserción de componentes
 

@@ -152,7 +152,11 @@ const COMPONENT_CODES = new Set([
 export function classify(code: number): RecordKind {
   if (code === 8) return 'text';
   if (code === 20000) return 'sheet-title';
-  if (code === 10501) return 'config';
+  // 10501 es el bloque «Simu» de CADe: un simulador del circuito con bornes de
+  // E/S (no un config sin dibujo). Lo catalogan como actuador de doble efecto,
+  // pero en `inversion-giro-cej.cade` aparece con designador "Simu" y pines
+  // `-S3/-S4/EV1/EV2`: hay que dibujarlo y conectarlo como un componente.
+  if (code === 10501) return 'component';
   // Los cables viven en 4xxx, pero no todo 4xxx es un cable: las regletas y
   // conectores (4011-4017) son componentes con bornes.
   if (WIRE_CODES.has(code)) return 'connection';
@@ -299,7 +303,7 @@ export function modelOfRecord(rec: CadeRecord, sheet = 0): CadeRecordModel {
   base.pinLabelsVisible = base.geometry[19] !== 0;
   // La orientación se lee del slot 17; si el bloque no llega hasta ahí, el
   // registro no declara transformación y se dibuja como vino (S7).
-  const slot = base.geometry[GEOMETRY.transform];
+  const slot = base.geometry[rec.code === 10501 ? 18 : GEOMETRY.transform];
   if (slot !== undefined) base.transform = transformFromSlot(slot);
   return base;
 }
@@ -395,9 +399,13 @@ export function wirePoints(rec: CadeRecordModel): WirePoints | null {
 /** Anchura y altura declaradas de un componente. `null` si no aplica. */
 export function boxOf(rec: CadeRecordModel): { width: number; height: number } | null {
   const g = rec.geometry;
-  if (g.length <= GEOMETRY.height) return null;
-  const width = g[GEOMETRY.width];
-  const height = g[GEOMETRY.height];
+  // El bloque 10501 usa el layout extendido de 11 textos: x/y y w/h van una
+  // posición después que en un componente normal (ver `modelOfRecord`).
+  const wIdx = rec.code === 10501 ? 15 : GEOMETRY.width;
+  const hIdx = rec.code === 10501 ? 16 : GEOMETRY.height;
+  if (g.length <= hIdx) return null;
+  const width = g[wIdx];
+  const height = g[hIdx];
   if (width <= 0 || height <= 0) return null;
   return { width, height };
 }
@@ -529,7 +537,9 @@ export function baseBoxOf(rec: CadeRecordModel): { x: number; y: number; w: numb
 function declaredBoxOf(rec: CadeRecordModel): { x: number; y: number; w: number; h: number } | null {
   const box = boxOf(rec);
   if (!box) return null;
-  return { x: rec.geometry[GEOMETRY.x]!, y: rec.geometry[GEOMETRY.y]!, w: box.width, h: box.height };
+  const x = rec.geometry[rec.code === 10501 ? 9 : GEOMETRY.x]!;
+  const y = rec.geometry[rec.code === 10501 ? 10 : GEOMETRY.y]!;
+  return { x, y, w: box.width, h: box.height };
 }
 
 /**

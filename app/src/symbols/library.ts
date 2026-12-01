@@ -1676,7 +1676,28 @@ const switchNANC: SymbolDef = {
   },
 };
 
+/**
+ * Bloque «Simu» (código 10501): simulador del circuito en CADe. No es un
+ * config sin dibujo: en `inversion-giro-cej.cade` trae bornes de E/S
+ * (`-S3`, `-S4`, `EV1`, `EV2`, ...) y CADe lo dibuja como una caja rotulada.
+ * La caja y el rótulo salen del propio registro; no se inventa su contenido.
+ */
+const simuBlock: SymbolDef = {
+  code: 10501,
+  name: 'Simulador de circuito (Simu)',
+  group: 'otro',
+  pins: genericPins(['10', '10', '-S33', '-S44', '-S3', '-S4', 'EV1']),
+  anchor: 'origin',
+  shapes(w, h) {
+    return [{ d: rect(0.5, 0.5, w - 1, h - 1) }];
+  },
+  labels(w, h) {
+    return [{ x: w / 2, y: h / 2, value: 'Simu', size: Math.min(w, h) * 0.16, anchor: 'middle' }];
+  },
+};
+
 const ALL: SymbolDef[] = [
+  simuBlock,
   motor,
   powerContact,
   powerContact2,

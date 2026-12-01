@@ -6,10 +6,10 @@
  * (`...*4*5#`) y dentro de bloques de texto libre. Anclar a segmentos no alcanza
  * porque una etiqueta de texto (código 8) termina pegada al registro siguiente.
  *
- * Discriminante real: los ids de registro los asigna la app de forma
- * estrictamente creciente. Se toman todos los candidatos y se elige la
- * subsecuencia creciente más larga: los registros reales son, por lejos, la
- * cadena dominante. Los falsos positivos quedan afuera.
+ * Discriminante real: la longitud del registro, no el id. Los ids de CADe no
+ * son únicos ni están ordenados: `inversion-giro-cej.cade` repite 50, 62, 88,
+ * 127 y 154, y además escribe un 154 después del 194. Los falsos positivos de
+ * la cola de una geometría duran 5-7 caracteres; un registro real ocupa decenas.
  *
  * La serialización concatena los raw tal cual: lossless por construcción.
  */
@@ -43,33 +43,6 @@ interface Candidate {
   at: number;
   id: number;
   code: number;
-}
-
-/** Subsecuencia estrictamente creciente más larga sobre `id`. */
-function longestIncreasing(cands: Candidate[]): Candidate[] {
-  const ids = cands.map((c) => c.id);
-  const prev = new Array<number>(ids.length).fill(-1);
-  const tails: number[] = [];
-
-  for (let i = 0; i < ids.length; i++) {
-    let lo = 0;
-    let hi = tails.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (ids[tails[mid]] < ids[i]) lo = mid + 1;
-      else hi = mid;
-    }
-    prev[i] = lo > 0 ? tails[lo - 1] : -1;
-    tails[lo] = i;
-  }
-
-  const chain: Candidate[] = [];
-  let cursor = tails.at(-1) ?? -1;
-  while (cursor !== -1) {
-    chain.push(cands[cursor]);
-    cursor = prev[cursor];
-  }
-  return chain.reverse();
 }
 
 /**
@@ -108,28 +81,29 @@ export function parse(text: string): CadeDocument {
     candidates.push({ at, id: Number(m[1]), code: Number(m[2]) });
   }
 
-  // Un id repetido solo aparece cuando la cola de una geometría imita una
-  // cabecera (`...*6*5#`). Entre dos candidatos con el mismo id gana el que
-  // parece un registro real: código distinto de las colas típicas (0/5) y
-  // mayor extensión hasta el próximo candidato.
+  // La cola de una geometría puede imitar una cabecera (`...*6*5#`, `...*0*15#`).
+  // Esos falsos positivos duran 5-7 caracteres; un registro real, aunque sea
+  // mínimo, ocupa decenas. Se mantiene todo candidato largo del id, sin
+  // deduplicar: CADe emite ids repetidos para componentes distintos
+  // (`inversion-giro-cej.cade`: 50, 62, 88, 127 y 154).
   const scored = candidates.map((c, i) => ({
     ...c,
     span: (candidates[i + 1]?.at ?? body.length) - c.at,
   }));
-  const bestById = new Map<number, (typeof scored)[number]>();
-  const score = (c: (typeof scored)[number]): number => (c.code === 0 || c.code === 5 ? 0 : 1_000_000) + c.span;
-  for (const c of scored) {
-    const prev = bestById.get(c.id);
-    if (!prev || score(c) > score(prev)) bestById.set(c.id, c);
-  }
-  const unique = [...bestById.values()].sort((a, b) => a.at - b.at);
+  const real = scored.filter((c) => c.code !== 0 && c.code !== 5);
+  const maxSpan = new Map<number, number>();
+  for (const c of real) maxSpan.set(c.id, Math.max(maxSpan.get(c.id) ?? 0, c.span));
+  const MIN_REAL_SPAN = 20;
+  const unique = real.filter(
+    (c) => c.span >= MIN_REAL_SPAN && c.span >= (maxSpan.get(c.id) ?? 0) / 2,
+  );
 
-  // Invariante verificada en las tres muestras: el primer registro empieza
+  // Invariante verificada en las muestras: el primer registro empieza
   // exactamente donde termina el magic. Anclarlo evita que un `...*0*0#` de la
   // geometría empate en longitud con la cadena real y se lleve el primer lugar.
   const anchored = unique.find((c) => c.at === 0);
-  const pool = anchored ? unique.filter((c) => c.at > 0 && c.id > anchored.id) : unique;
-  const starts = anchored ? [anchored, ...longestIncreasing(pool)] : longestIncreasing(pool);
+  const pool = anchored ? unique.filter((c) => c.at > 0 && c.id >= anchored.id) : unique;
+  const starts = anchored ? [anchored, ...pool] : pool;
   const prefix = body.slice(0, starts[0]?.at ?? body.length);
 
   const records: CadeRecord[] = starts.map((s, i) => {

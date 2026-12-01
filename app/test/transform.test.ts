@@ -227,9 +227,11 @@ test('S7: sin orientación, la caja de todo el corpus sigue siendo la declarada'
       if (rec.kind !== 'component') continue;
       assert.ok(isIdentity(rec.transform), `${name} #${rec.id} tiene orientación`);
       const box = boxOf(rec);
+      const x = rec.geometry[rec.code === 10501 ? 9 : GEOMETRY.x];
+      const y = rec.geometry[rec.code === 10501 ? 10 : GEOMETRY.y];
       assert.deepEqual(
         boundsOf(rec),
-        box ? { x: rec.geometry[GEOMETRY.x], y: rec.geometry[GEOMETRY.y], w: box.width, h: box.height } : null,
+        box ? { x, y, w: box.width, h: box.height } : null,
         `${name} #${rec.id}`,
       );
     }

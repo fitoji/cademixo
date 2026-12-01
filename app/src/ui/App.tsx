@@ -25,6 +25,7 @@ import {
   SaveAllIcon,
   SaveIcon,
   SunIcon,
+  Table2Icon,
   Trash2Icon,
   Undo2Icon,
   UploadIcon,
@@ -185,11 +186,13 @@ import { Separator } from '@/components/ui/separator';
 import { Spinner } from '@/components/ui/spinner';
 import { Resizable, ResizableHandle, ResizablePanel, layoutStorage } from '@/components/ui/resizable';
 import { Toaster } from '@/components/ui/sonner';
+import { cableConflict } from './cable-toast.ts';
 import { AboutDialog } from './AboutDialog.tsx';
 import { SettingsDrawer } from './SettingsDrawer.tsx';
 import { ProjectSettingsDialog } from './ProjectSettingsDialog.tsx';
 import { TitleBlockDialog } from './TitleBlockDialog.tsx';
 import { ShortcutsDialog } from './ShortcutsDialog.tsx';
+import { ConnectionsDialog } from './ConnectionsDialog.tsx';
 import { SaveAsDialog } from './SaveAsDialog.tsx';
 import { RecoveryDialog } from './RecoveryDialog.tsx';
 import { getScope, setScope, subscribeScope } from '../symbols/scope.ts';
@@ -295,9 +298,20 @@ export function App({ executor }: AppProps = {}): JSX.Element {
   const canvasRef = useRef<SVGSVGElement | null>(null);
   const insertionBar = useRef<ComponentInsertionBarHandle | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [connectionsOpen, setConnectionsOpen] = useState(false);
   const [titleBlockOpen, setTitleBlockOpen] = useState(false);
   /** Propiedades/Avisos: el mismo Drawer lateral con dos entradas. */
   const [propertiesOpen, setPropertiesOpen] = useState(false);
+  const openShortcuts = useCallback(() => {
+    // El Inspector es una capa nativa del navegador y quedaría por encima del
+    // diálogo; el referente de atajos se abre sin esa competencia.
+    setPropertiesOpen(false);
+    setShortcutsOpen(true);
+  }, []);
+  const openConnections = useCallback(() => {
+    setPropertiesOpen(false);
+    setConnectionsOpen(true);
+  }, []);
   const [sheetView, setSheetView] = useState<'propiedades' | 'avisos'>('propiedades');
   /**
    * «Guardar como…» sin File System Access API: el navegador no tiene selector
@@ -1697,7 +1711,8 @@ export function App({ executor }: AppProps = {}): JSX.Element {
       const mode = getSettings().cableHandling;
       const result = applyDragResult(state, op, mode);
       if (!result.ok) {
-        flash(`sin ruta válida: ${result.reason}`, 'rechazo');
+        cue('rechazo');
+        cableConflict(result.reason ?? 'conflicto de enrutado');
         return;
       }
       setState(result.state);
@@ -2178,10 +2193,14 @@ export function App({ executor }: AppProps = {}): JSX.Element {
                     <FileTextIcon />
                     Encuadrar hoja
                   </MenubarItem>
+                  <MenubarItem onSelect={openConnections}>
+                    <Table2Icon />
+                    Tabla de conexiones
+                  </MenubarItem>
                 </MenubarGroup>
                 <MenubarSeparator />
                 <MenubarGroup>
-                  <MenubarItem onSelect={() => setShortcutsOpen(true)}>
+                  <MenubarItem onSelect={openShortcuts}>
                     <BookOpenIcon />
                     Atajos
                   </MenubarItem>
@@ -2458,6 +2477,7 @@ export function App({ executor }: AppProps = {}): JSX.Element {
                 onFit={() => setFitToken((t) => t + 1)}
                 onToggleGrid={() => setShowGrid((on) => !on)}
                 onToggleSnap={() => setSnap((on) => !on)}
+                onShortcuts={openShortcuts}
                 floatingChrome={styleMode === 'moderno'}
               />
             </ResizablePanel>
@@ -2603,6 +2623,8 @@ export function App({ executor }: AppProps = {}): JSX.Element {
       <ProjectSettingsDialog
         open={projectSettingsOpen}
         onOpenChange={setProjectSettingsOpen}
+        text={state?.text ?? ''}
+        onApply={(next) => setState((s) => (s ? setTitleBlock(s, next) : s))}
         titleBlockHidden={titleBlockHidden}
         onTitleBlockHiddenChange={setTitleBlockHidden}
       />
@@ -2612,7 +2634,17 @@ export function App({ executor }: AppProps = {}): JSX.Element {
         version={pkg.version}
         returnFocusTo={aboutTrigger}
       />
-      <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+      <ShortcutsDialog
+        open={shortcutsOpen}
+        onOpenChange={setShortcutsOpen}
+        componentShortcuts={componentShortcuts}
+      />
+
+      <ConnectionsDialog
+        open={connectionsOpen}
+        onOpenChange={setConnectionsOpen}
+        records={records}
+      />
 
       <SaveAsDialog
         open={saveAsOpen}
@@ -2632,6 +2664,7 @@ export function App({ executor }: AppProps = {}): JSX.Element {
       />
 
       <Toaster theme={mode} position="top-center" />
+      <Toaster theme={mode} position="bottom-center" id="cables" />
     </TooltipProvider>
   );
 }

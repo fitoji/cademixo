@@ -35,10 +35,10 @@ for (const name of fixtures()) {
     assert.equal(last.at + last.raw.length, text.length - MAGIC.length);
   });
 
-  test(`${name}: ids estrictamente crecientes`, () => {
+  test(`${name}: ids enteros no negativos (no son únicos ni están ordenados)`, () => {
     const doc = parse(text);
-    for (let i = 1; i < doc.records.length; i++) {
-      assert.ok(doc.records[i].id > doc.records[i - 1].id, `id no creciente en ${i}`);
+    for (const rec of doc.records) {
+      assert.ok(Number.isInteger(rec.id) && rec.id >= 0, `id inválido en ${rec.at}`);
     }
   });
 
@@ -103,4 +103,17 @@ test('arranque-paro: no hay códigos basura de cola de geometría', () => {
   }
   assert.ok(codes.has(4000));
   assert.ok(codes.has(20000));
+});
+
+test('inversion-giro-cej: conserva los ids repetidos y sus componentes', () => {
+  const doc = parse(readFileSync(join(FIXTURES, 'inversion-giro-cej.cade'), 'latin1'));
+  assert.equal(doc.records.length, 166);
+  const ids = doc.records.map((r) => r.id);
+  for (const id of [50, 62, 88, 127, 154]) {
+    assert.equal(ids.filter((x) => x === id).length, 2, `id ${id} debe aparecer dos veces`);
+  }
+  const km2Coils = doc.records.filter((r) => r.id === 62 && r.code === 7000);
+  assert.equal(km2Coils.length, 2);
+  assert.ok(km2Coils.some((r) => r.designator === '-KM1'));
+  assert.ok(km2Coils.some((r) => r.designator === '-KM2'));
 });
