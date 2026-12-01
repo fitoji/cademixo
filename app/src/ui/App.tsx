@@ -69,6 +69,7 @@ import {
   type EditorState,
 } from '../editor/state.ts';
 import { buildNetwork, validate } from '../editor/network.ts';
+import type { Network } from '../editor/network.ts';
 import { parseTitleBlock } from '../model/title-block.ts';
 import { DEFAULT_VISIBLE_ROWS, titleBlockLayout } from '../model/title-block-layout.ts';
 import { apparatusKey, boundsOf, roundTrips } from '../model/project.ts';
@@ -119,17 +120,19 @@ import { DEFAULT_FILE_NAME, cadFileName, isMixoFileName } from '../format/filena
 import { buildVerifiedDocumentBytes } from '../format/mixo-revision.ts';
 import { canAttemptOpen, inspectTextForOpen } from './mixo-open.ts';
 import {
-  buildCircuit,
+  SimulationSession,
+  TypeScriptEngine,
   changeoverPositions,
-  currentFlow,
   groupIdsWith,
   isProtectionCode,
   linkedProtection,
-  motorDirections,
-  runSimulation,
+  toSimulationFault,
   visualStatesOf,
+  type CircuitSnapshot,
+  type Engine,
   type ProtectionStates,
   type SimulationFault,
+  type SimulationResult,
 } from '../engine/index.ts';
 import { faultFinding } from './fault-avisos.ts';
 import {
@@ -247,7 +250,21 @@ const NO_TIMER_READY: ReadonlySet<number> = new Set<number>();
 /** Copias de recuperación del navegador; no toca IndexedDB hasta que se usa. */
 const recoveryStore = browserRecoveryStore();
 
-export function App(): JSX.Element {
+export interface AppProps {
+  /** Inyección del motor para pruebas: por defecto un `TypeScriptEngine` estable. */
+  executor?: Pick<Engine, 'execute'>;
+}
+
+export function App({ executor }: AppProps = {}): JSX.Element {
+  const networkRef = useRef<Network | undefined>(undefined);
+  /** Motor TS por defecto: estable por instancia y con la red del documento. */
+  const defaultExecutor = useMemo(() => new TypeScriptEngine({ network: () => networkRef.current }), []);
+  const session = useMemo(
+    () => new SimulationSession({ executor: executor ?? defaultExecutor }),
+    [executor, defaultExecutor],
+  );
+  const [snapshot, setSnapshot] = useState<CircuitSnapshot | null>(null);
+  const [accepted, setAccepted] = useState<SimulationResult | null>(null);
   const [state, setState] = useState<EditorState | null>(null);
   const [fileName, setFileName] = useState('');
   /** La barra de inserción puede acoplarse al borde inferior como franja fija. */
@@ -402,6 +419,8 @@ export function App(): JSX.Element {
   const [highlight, setHighlight] = useState<{ ids: number[]; at: Point | null } | null>(null);
   /** Estado retenido: un contactor no olvida entre pasos (enclavamientos). */
   const lastEnergized = useRef<Set<string>>(new Set());
+  const lastRunKeyRef = useRef<string | null>(null);
+  const startingRef = useRef(false);
   /**
    * Último frame que sonó (S5). La simulación se recalcula cada 100 ms aunque
    * nada cambie, así que los cues de simulación salen de comparar contra este
@@ -1046,6 +1065,11 @@ export function App(): JSX.Element {
     // ni arrastrar al circuito, que ahora la reutiliza.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project, state?.text]);
+  // El adaptador TS reutiliza la red del documento al armar el circuito: es una
+  // optimización in-process, fuera del contrato v1 (el wire no la transporta).
+  useEffect(() => {
+    networkRef.current = network;
+  }, [network]);
   const findings = useMemo(() => validate(project?.records ?? [], network), [project, network]);
   // El corte de la última simulación se suma a los avisos del documento con su
   // propia ubicación, para que el lienzo lo marque igual que cualquier aviso.
@@ -1063,18 +1087,20 @@ export function App(): JSX.Element {
    * Las protecciones que el usuario no cerró quedan fuera del circuito: en
    * CADeSimu arrancan abiertas.
    */
-  const built = useMemo(() => {
-    if (!project) return null;
+  /**
+   * Protecciones abiertas para el load: las que el usuario cerró con el
+   * interruptor manual. En CADeSimu los automáticos/disyuntores arrancan abiertos.
+   */
+  const openProtectionIds = useMemo(() => {
     const open = new Set<number>();
+    if (!project) return open;
     for (const rec of project.records) {
       if (rec.kind !== 'component') continue;
       if (!isProtectionCode(rec.code)) continue;
       if (protectionStateOf(rec.code, protectionStates[apparatusKey(rec)]) === 'open') open.add(rec.id);
     }
-    // La red del documento ya está construida: el circuito la reutiliza en vez
-    // de reconstruirla para el indicador de alimentación.
-    return buildCircuit({ records: project.records, openRecords: open }, network);
-  }, [project, protectionStates, network]);
+    return open;
+  }, [project, protectionStates]);
 
   /**
    * Posición de cada conmutador. Un conmutador que comparte designador con una
@@ -1088,13 +1114,13 @@ export function App(): JSX.Element {
 
   const pressed = useMemo(() => {
     const out = new Set<string>();
-    if (!built) return out;
-    for (const device of built.circuit.devices) {
+    if (!snapshot) return out;
+    for (const device of snapshot.devices) {
       const recordId = Number(device.id.split(':')[0]);
       if (pressedRecords.includes(recordId)) out.add(device.id);
     }
     return out;
-  }, [built, pressedRecords]);
+  }, [snapshot, pressedRecords]);
 
   /**
    * Un paso de simulación: el estado del solver más los temporizadores que ya
@@ -1102,16 +1128,14 @@ export function App(): JSX.Element {
    * pleno render y sólo lo leía `visualStates`; ahora viaja con el paso, así el
    * render no muta nada y el lienzo no se queda un paso atrás.
    *
-   * Las dependencias son exactamente lo que el callback lee: `running`, `built`,
-   * `pressed`, `positions`, `tick` y `project`. Sin `positions`, accionar un
+   * Las dependencias son exactamente lo que el callback lee: `running`, `snapshot`,
+   * `accepted`, `simulationTimers`. Sin `positions`, accionar un
    * conmutador (o el auxiliar de una protección) no llegaba al solver hasta el
    * tick siguiente.
    */
-  const step = useMemo(() => {
-    if (!running || !built) return null;
-
-    // Temporizadores: se acumula el tiempo mientras el coil está energizado.
-    const timerParts = new Set(built.circuit.devices.filter((d) => d.timer).map((d) => d.part));
+  const simulationTimers = useMemo(() => {
+    if (!snapshot) return null;
+    const timerParts = new Set(snapshot.devices.filter((d) => d.timer).map((d) => d.part));
     const timers = new Map<string, { onReady: boolean; offReady: boolean }>();
     for (const part of timerParts) {
       const coilOn = lastEnergized.current.has(part);
@@ -1129,32 +1153,83 @@ export function App(): JSX.Element {
         timers.set(part, { onReady: false, offReady: elapsed < 1000 });
       }
     }
-
     const timerReady = new Set<number>();
-    for (const d of built.circuit.devices) {
+    for (const d of snapshot.devices) {
       if (d.timer && timers.get(d.part)?.onReady) timerReady.add(Number(d.id.split(':')[0]));
     }
+    return { timers, timerReady };
+  }, [snapshot, tick]);
 
-    const outcome = runSimulation({
-      records: project?.records ?? [],
-      built,
-      inputs: {
-        pressed: [...pressed],
-        protections: {},
-        changeovers: Object.fromEntries(Object.entries(positions)),
-        timers: Object.fromEntries([...timers.entries()]),
-        latched: [...lastEnergized.current],
-        reset: [],
-        initialEnergized: [...lastEnergized.current],
-        maxIterations: undefined,
-      },
-    });
-    return { state: outcome.state, timerReady, fault: outcome.fault };
-  }, [running, built, pressed, positions, tick, project]);
+  const step = useMemo(() => {
+    if (!running || !snapshot || !accepted || !simulationTimers) return null;
+    return {
+      state: accepted,
+      timerReady: simulationTimers.timerReady,
+      fault: toSimulationFault(accepted.fault),
+    };
+  }, [running, snapshot, accepted, simulationTimers]);
 
   const simulation = step === null ? null : step.state;
   const timerReady = step === null ? NO_TIMER_READY : step.timerReady;
   const fault = step === null ? null : step.fault;
+
+  /**
+   * Despacha el `simulate` del arranque contra la sesión: el resultado viaja por
+   * el contrato versionado y sólo se aplica cuando el load vigente sigue vigente.
+   * Re-despacha cuando cambian las entradas (pulsador, conmutador, protecciones)
+   * y no se haya despachado ya para esa combinación exacta.
+   */
+  useEffect(() => {
+    if (!running) {
+      lastRunKeyRef.current = null;
+      return;
+    }
+    if (!snapshot) return;
+    if (!project) return;
+    if (!simulationTimers) return;
+    const runKey = JSON.stringify({
+      pressed: [...pressed].sort(),
+      positions,
+      protections: [...openProtectionIds].sort(),
+    });
+    if (lastRunKeyRef.current === runKey) return;
+    lastRunKeyRef.current = runKey;
+    let cancelled = false;
+    const run = async (): Promise<void> => {
+      // Cambios de protecciones abiertas invalidan el circuito: `ensureLoad`
+      // recarga sólo cuando la clave (documento + protecciones) cambió.
+      const loadOutcome = await session.ensureLoad({
+        records: project.records,
+        openRecords: openProtectionIds,
+      });
+      if (cancelled) return;
+      if (!loadOutcome.ok) {
+        setAccepted(null);
+        return;
+      }
+      const outcome = await session.simulate({
+        records: project.records,
+        openRecords: openProtectionIds,
+        inputs: {
+          pressed: [...pressed],
+          protections: {},
+          changeovers: Object.fromEntries(Object.entries(positions)),
+          timers: Object.fromEntries([...simulationTimers.timers.entries()]),
+          latched: [...lastEnergized.current],
+          reset: [],
+          initialEnergized: [...lastEnergized.current],
+          maxIterations: undefined,
+        },
+      });
+      if (cancelled) return;
+      if (outcome.ok) setAccepted(outcome.result);
+      else setAccepted(null);
+    };
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [running, snapshot, project, openProtectionIds, simulationTimers, pressed, positions]);
 
   /**
    * Estado retenido del paso anterior: se avanza en un efecto, no durante el
@@ -1168,11 +1243,11 @@ export function App(): JSX.Element {
    * pendiente del tick anterior no puede reponer el estado de una corrida vieja.
    */
   useEffect(() => {
-    const energized: ReadonlySet<string> = step ? step.state.energized : new Set<string>();
+    const energized: ReadonlySet<string> = step ? new Set<string>(step.state.energized) : new Set<string>();
     const tripped: ReadonlySet<number> = new Set(trippedProtections);
     const previous = audioFrame.current;
     audioFrame.current = { energized, tripped };
-    lastEnergized.current = step ? step.state.energized : new Set<string>();
+    lastEnergized.current = step ? new Set<string>(step.state.energized) : new Set<string>();
     // Detener la simulación no es un flanco: sin paso no hay nada que sonar.
     if (!step) return;
     for (const part of energized) {
@@ -1227,7 +1302,7 @@ export function App(): JSX.Element {
   useEffect(() => {
     if (!startPending || !simulation) return;
     setStartPending(false);
-    const count = simulation.energized.size;
+    const count = simulation.energized.length;
     flash(
       simulation.stable
         ? `simulando · ${count} aparato${count === 1 ? '' : 's'} energizado${count === 1 ? '' : 's'}`
@@ -1244,15 +1319,18 @@ export function App(): JSX.Element {
     for (const id of simulation.loads) loaded.add(Number(id.split(':')[0]));
     for (const rec of project.records) {
       if (rec.kind !== 'component') continue;
-      if (simulation.energized.has(apparatusKey(rec)) || loaded.has(rec.id)) out.add(rec.id);
+      if (simulation.energized.includes(apparatusKey(rec)) || loaded.has(rec.id)) out.add(rec.id);
     }
     return out;
   }, [simulation, project]);
 
   /** Sentido de giro por motor, leído de la topología trifásica (no del contactor). */
   const motorDirection = useMemo(
-    () => (simulation && built ? motorDirections(built, simulation) : new Map<number, 1 | -1>()),
-    [simulation, built],
+    () =>
+      simulation
+        ? new Map<number, 1 | -1>(simulation.motorDirections.map((d) => [d.recordId, d.direction] as [number, 1 | -1]))
+        : new Map<number, 1 | -1>(),
+    [simulation],
   );
 
   /**
@@ -1313,7 +1391,7 @@ export function App(): JSX.Element {
     // reposo cerrado (8015) es el 0-1. Sin esto el símbolo se dibujaría al
     // revés en uno de los dos casos.
     const twoThrow = new Set<number>();
-    for (const device of built?.circuit.devices ?? []) {
+    for (const device of snapshot ? snapshot.devices : []) {
       if (device.id.endsWith(':0-2')) twoThrow.add(Number(device.id.split(':')[0]));
     }
     for (const id of simulation.closed) {
@@ -1333,7 +1411,7 @@ export function App(): JSX.Element {
     for (const rec of project.records) {
       if (rec.kind !== 'component') continue;
       if (rec.code !== 7000 && rec.code !== 7001 && rec.code !== 2001) continue;
-      const live = simulation.energized.has(apparatusKey(rec));
+      const live = simulation.energized.includes(apparatusKey(rec));
       if (rec.code === 7001) {
         if (!live) out.add(rec.id);
         else out.delete(rec.id);
@@ -1342,7 +1420,7 @@ export function App(): JSX.Element {
       }
     }
     return out;
-  }, [simulation, project, positions, built]);
+  }, [simulation, project, positions, snapshot]);
 
   /**
    * Tramos con tensión y sentido de la corriente: lazo completo desde la fase,
@@ -1352,9 +1430,9 @@ export function App(): JSX.Element {
    * entran a la carga desde los dos lados.
    */
   const { carrying: liveWires, reversed: reversedWires } = useMemo(() => {
-    if (!simulation || !built) return { carrying: new Set<number>(), reversed: new Set<number>() };
-    return currentFlow(project?.records ?? [], built, simulation);
-  }, [simulation, built, project]);
+    if (!simulation) return { carrying: new Set<number>(), reversed: new Set<number>() };
+    return { carrying: new Set<number>(simulation.flow.carrying), reversed: new Set<number>(simulation.flow.reversed) };
+  }, [simulation, project]);
 
   /** Estado visual por componente para animar el lienzo. */
   const visualStates = useMemo(
@@ -1370,11 +1448,60 @@ export function App(): JSX.Element {
     [project, running, live, closedContacts, pressedRecords, trippedProtections, timerReady],
   );
 
+  const startSimulation = async (): Promise<void> => {
+    if (!project) {
+      flash('el dibujo no tiene alimentación: agregá un símbolo de fase y otro de neutro', 'error');
+      return;
+    }
+    if (startingRef.current) return;
+    startingRef.current = true;
+    try {
+      setFaultDialog(null);
+      // Un nuevo arranque invalida el corte anterior y su marca en el lienzo.
+      setLastFault(null);
+      setHighlight(null);
+      const epochBefore = session.currentEpoch;
+      const outcome = await session.ensureLoad({
+        records: project.records,
+        openRecords: openProtectionIds,
+      });
+      // Si un paro movió la generación durante el vuelo (más allá del propio
+      // incremento que el load hace sobre la generación), no se reanuda la corrida.
+      if (session.currentEpoch > epochBefore + 1) {
+        setRunning(false);
+        setStartPending(false);
+        return;
+      }
+      if (!outcome.ok) {
+        // Sin revisión cargada aceptada (fallo de build o transporte): no se
+        // puede afirmar “sin alimentación” desde un pendiente o un fallo del motor.
+        setRunning(false);
+        setStartPending(false);
+        if (outcome.error?.code === 'circuit_build_failed') {
+          flash('el dibujo no tiene alimentación: agregá un símbolo de fase y otro de neutro', 'error');
+        }
+        return;
+      }
+      setSnapshot(outcome.snapshot);
+      setAccepted(null);
+      setRunning(true);
+      cue('simulación inicia');
+      // El aviso lo da el efecto, con el primer paso aceptado por la sesión: el
+      // mismo resultado que muestra el badge del pie.
+      setStartPending(true);
+    } finally {
+      startingRef.current = false;
+    }
+  };
+
   const toggleSimulation = (): void => {
     // El botón es un gesto real: sirve para desbloquear el audio aunque el
     // usuario haya llegado hasta acá sin tocar nada más.
     unlockAudio();
     if (running) {
+      // El paro invalida la corrida activa de la sesión: una respuesta tardía
+      // no puede reactivar una simulación detenida.
+      session.stop();
       setRunning(false);
       cue('simulación detiene');
       setStartPending(false);
@@ -1388,19 +1515,7 @@ export function App(): JSX.Element {
       lastEnergized.current = new Set();
       return;
     }
-    if (!built) {
-      flash('el dibujo no tiene alimentación: agregá un símbolo de fase y otro de neutro', 'error');
-      return;
-    }
-    setFaultDialog(null);
-    // Un nuevo arranque invalida el corte anterior y su marca en el lienzo.
-    setLastFault(null);
-    setHighlight(null);
-    setRunning(true);
-    cue('simulación inicia');
-    // El aviso lo da el efecto, con el primer paso del `useMemo`: el mismo
-    // resultado que muestra el badge del pie.
-    setStartPending(true);
+    void startSimulation();
   };
 
   const selectedRecords = useMemo(() => {
@@ -2374,14 +2489,14 @@ export function App(): JSX.Element {
             {project.sheets.length} hoja{project.sheets.length === 1 ? '' : 's'}
           </span>
           <span className="flex-1" />
-          {built ? (
+          {snapshot ? (
             <span>alimentación detectada</span>
           ) : (
             <span>sin alimentación en el dibujo</span>
           )}
           {simulation && (
             <Badge variant={simulation.stable ? 'secondary' : 'destructive'} className="h-4 px-1.5 text-[10px]">
-              {simulation.stable ? 'simulación estable' : 'oscila'} · {simulation.energized.size}
+              {simulation.stable ? 'simulación estable' : 'oscila'} · {simulation.energized.length}
             </Badge>
           )}
           {allFindings.length > 0 && (
