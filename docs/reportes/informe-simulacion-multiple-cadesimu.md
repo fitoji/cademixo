@@ -117,3 +117,99 @@ La edición/simulación no distingue la hoja activa en la barra de herramientas.
 - Verificar si el modo «Simular Documento / todos los documentos» se persiste en
   `config.cfg` (no aparece en la carpeta de instalación; CADe podría guardarlo
   en otra ubicación).
+
+## Protocolo de verificación en Windows
+
+**Estado:** pendiente de ejecución. El objetivo es distinguir tres reglas: si los
+designadores cruzan hojas, si los cables se conectan por coordenadas entre hojas
+y si dos archivos comparten estado eléctrico cuando se simulan juntos.
+
+### Preparación y control de referencia
+
+1. Anotar la versión exacta de CADe_SIMU y trabajar sobre copias de los archivos.
+   Usar circuitos pequeños y una sola instancia de CADe.
+2. Preparar dos ramas con alimentación y retorno válidos: un selector mantenido
+   `S_TEST` acciona una bobina `-K_TEST`; un contacto normalmente abierto
+   `-K_TEST` controla un piloto `H_TEST`. No añadir enclavamiento, temporizadores,
+   conectores entre hojas ni otros aparatos con esos designadores. Accionar el
+   selector, no el contacto. Conservar exactamente el mismo tipo de bobina y
+   contacto en las variantes.
+3. En **una sola hoja**, comprobar que el piloto pasa **apagado → encendido →
+   apagado** al mover el selector OFF → ON → OFF. Renombrar **solo** el contacto a
+   `-K_OTRO`: la bobina debe seguir actuando, pero no el piloto. Si este control
+   falla, no interpretar las otras pruebas.
+4. Antes de cada variante: pulsar Stop, dejar `S_TEST` en OFF, elegir el modo,
+   iniciar una corrida nueva y anotar qué documento estaba activo al iniciar.
+   Repetir dos veces cualquier resultado que se vaya a usar como evidencia.
+
+### H1 — Mismo designador en dos hojas de un archivo
+
+1. Partir del control que funciona. Dejar selector y bobina en la hoja 1 y mover
+   contacto y piloto a la hoja 2 del **mismo archivo**. Mantener alimentación y
+   retorno completos en cada hoja; ubicar las ramas de forma que sus terminales
+   y extremos no coincidan por coordenadas. Confirmar que CADe reconoce dos hojas
+   en el archivo guardado; si no se puede aislar esa condición, marcar el caso
+   como inconcluso y conservar el archivo para inspección.
+2. En `Simular Documento`, accionar `S_TEST` y observar bobina, contacto y piloto
+   en OFF → ON → OFF. Dejar el selector en ON al cambiar la vista; no detener la
+   corrida para mirar la otra hoja. Repetir renombrando solo el contacto y luego
+   restaurar el designador original.
+3. **Lectura:** si el piloto sigue a la bobina solo con el nombre igual, hay
+   evidencia de vínculo por designador entre hojas. Si no responde y el control
+   de una hoja sí, registrar el resultado negativo para este montaje. Se puede
+   ensayar también `-S3` en `inversion-giro-cej.cade` como comprobación adicional;
+   no sustituye al montaje controlado.
+
+### H2 — Extremos en la misma coordenada, sin designador compartido
+
+1. Preparar otro circuito: en la hoja 1, fuente y retorno con dos extremos libres;
+   en la hoja 2, piloto con otros dos extremos. No usar borneras, referencias,
+   puentes entre hojas ni una segunda fuente para el piloto. Alinear los extremos
+   de a pares en las mismas coordenadas del documento, no de la pantalla.
+2. Simular y anotar si el piloto se enciende. En otra copia, desplazar uno de los
+   extremos lo suficiente para que no coincida ni se ajuste al otro. Como control
+   positivo, llevar ambas partes a una sola hoja y unirlas explícitamente;
+   el piloto debe encenderse con la misma fuente.
+3. **Lectura:** si solo enciende con los extremos alineados entre hojas, hay
+   evidencia de conexión geométrica. Si ambas variantes quedan apagadas y el
+   control positivo funciona, la coincidencia no conecta este montaje. Si ambas
+   encienden, hay otra ruta y el resultado es inconcluso.
+
+### D1 — Mismo designador en archivos distintos
+
+1. Usar dos archivos de una sola hoja: **A** contiene selector y bobina
+   `-K_TEST`; **B** contiene contacto `-K_TEST` y piloto, con su propia
+   alimentación. Verificar en una **copia separada de B** que el piloto funciona
+   con una bobina local del mismo designador. No dejar esa bobina en el B usado
+   para la prueba.
+2. Con A activo, ejecutar `Simular Documento`. Accionar el selector y anotar qué
+   archivo entra en Run y si B queda en edición. Repetir en `Simular todos los
+   documentos`, comprobar en el dibujo de **cada** archivo que pasó a simulación
+   (la barra global no alcanza) y observar H_TEST de B en OFF → ON → OFF.
+   Confirmar qué sucede en ambos al pulsar una sola vez Stop.
+3. Repetir `Simular todos los documentos` con solo el contacto de B renombrado.
+   **Lectura:** si B sigue a A solo cuando coincide el designador, hay evidencia
+   de acoplamiento eléctrico entre archivos en ese modo. Si B está en Run pero
+   no sigue a A y su control positivo funciona, el control global no acopla los
+   dos circuitos de este montaje. No deducir de esta prueba que comparten solver
+   o reloj interno.
+
+### Resultados que se deben conservar
+
+Entregar los `.cad`/`.cade` **exactos** de los controles y variantes, y un video
+corto o capturas de OFF/ON/OFF con el estado Run visible. Etiquetar cada archivo
+de evidencia con el caso y la variante. Si no se ven las dos hojas a la vez,
+mostrar el cambio de vista en la misma corrida. Registrar también fallos y casos
+inconclusos, sin convertir un resultado esperado en observado.
+
+| Caso / variante | Modo y documento inicial | Bobina / contacto / piloto en OFF → ON → OFF | Documentos en Run / tras Stop | Evidencia y observaciones |
+| --- | --- | --- | --- | --- |
+| Control: igual / renombrado | | | | |
+| H1: igual / renombrado / restaurado | | | | |
+| H2: alineado / desplazado / misma hoja | | | | |
+| D1: B local / activo / todos / renombrado | | | | |
+
+**Orden si hay poco tiempo:** control, H1 y D1 primero; H2 es complementario.
+Convertir solo los casos confirmados en fixtures de paridad de TypeScript y Rust.
+No cambiar el solver ni definir «Simular todos» hasta comprobar si D1 aísla o
+acopla los documentos.
