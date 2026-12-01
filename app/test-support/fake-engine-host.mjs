@@ -20,6 +20,7 @@ for (const arg of process.argv.slice(2)) {
 
 const exitAfter = options.has('exit-after') ? Number(options.get('exit-after')) : null;
 const stall = options.get('stall') === 'true';
+const stallSimulate = options.get('stall-simulate') === 'true';
 const stderrNoise = options.get('stderr') === 'true';
 const stubborn = options.get('stubborn') === 'true';
 const invalid = options.get('invalid') === 'true';
@@ -69,6 +70,7 @@ function respond(line) {
     return;
   }
   const request = JSON.parse(line);
+  if (stallSimulate && request.command?.op === 'simulate') return;
   const load = request.command?.op === 'load';
   const result = load
     ? { op: 'load', data: { devices: [], supply: [0, 1] } }

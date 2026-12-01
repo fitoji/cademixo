@@ -2,7 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
 import { applyAppearance, readMode, readStyle } from './appearance.ts';
-import type { Engine } from '../engine/index.ts';
+import type { Engine, ManagedExecutorFactory } from '../engine/index.ts';
 import '../index.css';
 import './diagram.css';
 
@@ -13,6 +13,12 @@ declare global {
      * inerte: el valor se lee únicamente con `import.meta.env.DEV`.
      */
     __engineExecutor?: Pick<Engine, 'execute'>;
+    /**
+     * Inyección gestionada del host de prueba (sólo dev): la sesión usa
+     * deadline, retiro y terminación confirmada. El navegador no recibe la ruta
+     * del binario ni lanza procesos: cada handle habla por un binding del host.
+     */
+    __engineManaged?: { factory: ManagedExecutorFactory; timeoutMs: number };
   }
 }
 
@@ -20,9 +26,10 @@ declare global {
 applyAppearance(readMode(), readStyle());
 
 const executor = import.meta.env.DEV ? window.__engineExecutor : undefined;
+const managed = import.meta.env.DEV ? window.__engineManaged : undefined;
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App executor={executor} />
+    <App executor={executor} managed={managed} />
   </StrictMode>,
 );

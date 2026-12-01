@@ -131,6 +131,7 @@ import {
   visualStatesOf,
   type CircuitSnapshot,
   type Engine,
+  type ManagedExecutorFactory,
   type ProtectionStates,
   type SimulationFault,
   type SimulationResult,
@@ -256,15 +257,23 @@ const recoveryStore = browserRecoveryStore();
 export interface AppProps {
   /** Inyección del motor para pruebas: por defecto un `TypeScriptEngine` estable. */
   executor?: Pick<Engine, 'execute'>;
+  /**
+   * Inyección gestionada (host de prueba): la sesión usa deadline, retiro y
+   * terminación confirmada. No hay fallback: si está presente, manda.
+   */
+  managed?: { factory: ManagedExecutorFactory; timeoutMs: number };
 }
 
-export function App({ executor }: AppProps = {}): JSX.Element {
+export function App({ executor, managed }: AppProps = {}): JSX.Element {
   const networkRef = useRef<Network | undefined>(undefined);
   /** Motor TS por defecto: estable por instancia y con la red del documento. */
   const defaultExecutor = useMemo(() => new TypeScriptEngine({ network: () => networkRef.current }), []);
   const session = useMemo(
-    () => new SimulationSession({ executor: executor ?? defaultExecutor }),
-    [executor, defaultExecutor],
+    () =>
+      managed !== undefined
+        ? new SimulationSession({ managed: managed.factory, timeoutMs: managed.timeoutMs })
+        : new SimulationSession({ executor: executor ?? defaultExecutor }),
+    [executor, managed, defaultExecutor],
   );
   const [snapshot, setSnapshot] = useState<CircuitSnapshot | null>(null);
   const [accepted, setAccepted] = useState<SimulationResult | null>(null);
@@ -1208,7 +1217,6 @@ export function App({ executor }: AppProps = {}): JSX.Element {
     });
     if (lastRunKeyRef.current === runKey) return;
     lastRunKeyRef.current = runKey;
-    let cancelled = false;
     const run = async (): Promise<void> => {
       // Cambios de protecciones abiertas invalidan el circuito: `ensureLoad`
       // recarga sólo cuando la clave (documento + protecciones) cambió.
@@ -1216,7 +1224,9 @@ export function App({ executor }: AppProps = {}): JSX.Element {
         records: project.records,
         openRecords: openProtectionIds,
       });
-      if (cancelled) return;
+      // La clave activa decide: un re-render con la misma clave no descarta el
+      // resultado; un paro o un cambio de entradas sí.
+      if (lastRunKeyRef.current !== runKey) return;
       if (!loadOutcome.ok) {
         setAccepted(null);
         return;
@@ -1235,14 +1245,20 @@ export function App({ executor }: AppProps = {}): JSX.Element {
           maxIterations: undefined,
         },
       });
-      if (cancelled) return;
-      if (outcome.ok) setAccepted(outcome.result);
-      else setAccepted(null);
+      if (lastRunKeyRef.current !== runKey) return;
+      if (outcome.ok) {
+        setAccepted(outcome.result);
+        return;
+      }
+      setAccepted(null);
+      if (outcome.transportFailed) {
+        // El ejecutor dejó de responder: la corrida termina y no se reanuda
+        // sola; el próximo arranque explícito vuelve a cargar antes de simular.
+        setRunning(false);
+        setStartPending(false);
+      }
     };
     void run();
-    return () => {
-      cancelled = true;
-    };
   }, [running, snapshot, project, openProtectionIds, simulationTimers, pressed, positions]);
 
   /**
