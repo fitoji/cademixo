@@ -50,7 +50,8 @@ El montaje de referencia es:
 
 | Caso / variante | Modo y documento inicial | Bobina / contacto / piloto en OFF → ON → OFF | Documentos en Run / tras Stop | Evidencia y observaciones |
 | --- | --- | --- | --- | --- |
-| Control: igual / renombrado | `Simular todos`, D0 activo | No verificado: `F0` quedó abierto; `H_TEST` no se encendió | D0, D1-A y D1-B en Run | `D1-01`…`D1-04`; el control positivo queda pendiente |
+| Control: igual | `Simular todos`, D0 activo | OK con `F0` y `Q1` cerrados: `S_TEST` ON energiza la bobina y enciende `H_TEST`; al abrir `S_TEST` queda enclavado por el contacto en paralelo | D0 en Run; Stop vuelve a edición | Frames `D0-01`…`D0-04`; el enclavamiento es una desviación del montaje |
+| Control: renombrado | — | No ejecutado | — | — |
 | D1: B local | — | No ejecutado | — | — |
 | D1: A activo | — | No ejecutado | — | — |
 | D1: todos | `Simular todos`, D0 activo | `S_TEST` conmutó en D0 **y en D1-A a la vez** | Los tres en Run; Stop deja los tres en edición | Ver abajo |
@@ -95,3 +96,19 @@ energiza la bobina y mueve el contacto `-K_TEST` de B.
 
 Registrar también los fallos y los casos inconclusos. No convertir un resultado
 esperado en observado.
+
+
+## Ejecución del control (2026-12-02)
+
+Segunda corrida sobre `D0-control.cad`, con `F0` **y** `Q1` cerrados:
+
+- Frames `D0-01`: `F0` y `Q1` cerrados.
+- Frame `D0-02`: `S_TEST` ON → bobina `-K_TEST` energizada y `H_TEST` encendido.
+- Frame `D0-03`: `S_TEST` OFF, pero `H_TEST` **sigue encendido**: el contacto
+  `-K_TEST` está en paralelo con el selector en este circuito base y lo
+  enclava. Es una desviación respecto de «sin enclavamiento»; el montaje sirve
+  para validar la cadena bobina→contacto→piloto, no como control de pulso.
+- Frame `D0-04`: Stop; todo vuelve a edición.
+
+Queda pendiente el D1 eléctrico limpio (bobina en A → contacto y piloto en B)
+con `D0-control` cerrado y la ventana de B visible.
