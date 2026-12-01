@@ -12,6 +12,7 @@ Generated from the read-only Electro-Simulador audit on 2026-11-21. Execute in o
 | 004 | Detect CADe-style short circuits and earth leakage | P1 | M | — | DONE |
 | [006](006-isolate-canvas-move-preview.md) | Isolate the Canvas component-move preview | P1 | M | 001 | DONE |
 | [008](008-route-app-simulation-through-engine-execute.md) | Make App simulation use the versioned engine port | P1 | M | — | DONE |
+| [009](009-recover-executor-and-add-opt-in-rust-adapter.md) | Recover stalled executors and add an opt-in Rust adapter | P1 | M | 008; 007 for Cuts 2–3 | DONE |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJECTED (with one-line rationale).
 
