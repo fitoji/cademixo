@@ -117,3 +117,24 @@ La edición/simulación no distingue la hoja activa en la barra de herramientas.
 - Verificar si el modo «Simular Documento / todos los documentos» se persiste en
   `config.cfg` (no aparece en la carpeta de instalación; CADe podría guardarlo
   en otra ubicación).
+
+
+## Estado de ejecución D1 (2026-12-02)
+
+Primera corrida con los tres archivos de `docs/pruebas/cadesimu-d1/` abiertos en
+una sola instancia, modo **Simular todos los documentos**:
+
+- Cerrar `Q1` en `D0-control.cad` activó los contactos `Q1` de `D0`, `D1-A`
+  y `D1-B`.
+- Accionar `S_TEST` en `D0-control.cad` conmutó también el `S_TEST` de
+  `D1-A`.
+- El piloto `H_TEST` no se encendió porque `F0` quedó abierto; el control
+  positivo del montaje todavía no está validado.
+
+Lectura final: en ese modo CADe propaga el **accionamiento** entre archivos
+por designador literal (clic sobre llaves y protecciones), pero **no** el estado
+eléctrico. Con `S_TEST` accionado en A y su bobina `-K_TEST` energizada, el
+contacto `-K_TEST` de B no cerró y `H_TEST` quedó apagado; en B solo quedó
+activo `Q1`. El control en `D0-control.cad` validó la cadena
+bobina→contacto→piloto dentro de un mismo documento (con `F0` y `Q1` cerrados).
+Evidencia y detalle en `docs/pruebas/cadesimu-d1/`.
