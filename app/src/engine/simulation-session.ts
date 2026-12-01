@@ -10,7 +10,15 @@
  *  - asignar revisiones monotónicas, ids de request y generación de corrida;
  *  - aceptar un `simulate` sólo tras un `load` exitoso de la revisión activa;
  *  - invalidar corridas al parar o al cambiar de documento;
- *  - aplicar una respuesta sólo cuando corresponde a la operación enviada.
+ *  - aplicar una respuesta sólo cuando corresponde a la operación enviada;
+ *  - recuperar un ejecutor colgado: deadline por comando, retiro del handle y
+ *    terminación confirmada antes de aceptar un reemplazo.
+ *
+ * Dos caminos conviven:
+ *  - `executor`: execute-only, sin deadline (comportamiento legado intacto; el
+ *    motor TypeScript en proceso sigue siendo el default);
+ *  - `managed`: fábrica de handles con identidad opaca y `terminate()` que sólo
+ *    resuelve `true` cuando el ejecutor efectivamente terminó.
  */
 
 import { buildLoadRequest, buildSimulateRequest } from './facade.ts';
@@ -19,10 +27,42 @@ import type { CircuitSnapshot, EngineError, EngineRequest, EngineResponse, Simul
 import type { CadeRecordModel } from '../model/project.ts';
 import type { Engine } from './port.ts';
 
+/** Reloj inyectable para los deadlines: los tests lo controlan sin sleeps. */
+export interface SessionClock {
+  setTimeout(callback: () => void, ms: number): unknown;
+  clearTimeout(handle: unknown): void;
+}
+
+const SYSTEM_CLOCK: SessionClock = {
+  setTimeout: (callback, ms) => globalThis.setTimeout(callback, ms),
+  clearTimeout: (handle) => globalThis.clearTimeout(handle as ReturnType<typeof globalThis.setTimeout>),
+};
+
+/**
+ * Handle de un ejecutor gestionado. `id` es opaco y único por instancia: una
+ * respuesta sólo se aplica si el handle sigue siendo el activo.
+ */
+export interface ManagedHandle {
+  readonly id: string;
+  execute(request: EngineRequest): Promise<EngineResponse>;
+  /** Resuelve `true` sólo cuando el ejecutor terminó de verdad (no al pedirlo). */
+  terminate(): Promise<boolean>;
+}
+
+/** Fábrica de handles: cada `create` arranca un ejecutor nuevo desde cero. */
+export interface ManagedExecutorFactory {
+  create(): ManagedHandle;
+}
+
 export interface SimulationSessionOptions {
-  /** Ejecuta el contrato versionado. Sólo se necesita `execute`: el motor
-   * construye el circuito a partir de los records del payload `load`. */
-  executor: Pick<Engine, 'execute'>;
+  /** Ejecutor execute-only (camino legado, sin deadline). */
+  executor?: Pick<Engine, 'execute'>;
+  /** Fábrica de ejecutores gestionados: cada handle arranca desde cero. */
+  managed?: ManagedExecutorFactory;
+  /** Deadline por comando despachado; obligatorio con `managed`. */
+  timeoutMs?: number;
+  /** Reloj inyectable para los deadlines. */
+  clock?: SessionClock;
 }
 
 export interface LoadSessionInput {
@@ -85,19 +125,55 @@ function loadKeyOf(records: CadeRecordModel[], openRecords: ReadonlySet<number>)
   return `${recordsKey}#${openKey}`;
 }
 
-type DispatchOutcome = { response?: EngineResponse; transportFailed: boolean };
+type DispatchOutcome = {
+  response?: EngineResponse;
+  transportFailed: boolean;
+  /** El deadline venció: la cola se libera y el handle se retira. */
+  timedOut?: boolean;
+  /** La terminación anterior no está confirmada: no se despacha nada. */
+  unavailable?: boolean;
+};
+
+interface RetiringHandle {
+  id: string;
+  /** `true` sólo cuando la terminación fue observada y confirmada. */
+  confirmed: boolean;
+}
 
 export class SimulationSession {
-  private readonly executor: Pick<Engine, 'execute'>;
+  private readonly executor: Pick<Engine, 'execute'> | null;
+  private readonly managed: ManagedExecutorFactory | null;
+  private readonly timeoutMs: number;
+  private readonly clock: SessionClock;
   private epoch = 0;
   private revisionCounter = 0;
   private sequenceCounter = 0;
   private loaded: LoadedCircuit | null = null;
   private lastAccepted: SessionSimulateSuccess | null = null;
+  private handle: ManagedHandle | null = null;
+  private retiring: RetiringHandle | null = null;
   private chain: Promise<void> = Promise.resolve();
 
   constructor(options: SimulationSessionOptions) {
-    this.executor = options.executor;
+    if (options.managed !== undefined) {
+      if (options.executor !== undefined) throw new Error('SimulationSession accepts an executor or a managed factory, not both');
+      if (options.timeoutMs === undefined || !(options.timeoutMs > 0)) {
+        throw new Error('a managed executor requires a positive timeoutMs');
+      }
+      this.executor = null;
+      this.managed = options.managed;
+      this.timeoutMs = options.timeoutMs;
+      this.clock = options.clock ?? SYSTEM_CLOCK;
+      return;
+    }
+    if (options.executor !== undefined) {
+      this.executor = options.executor;
+      this.managed = null;
+      this.timeoutMs = 0;
+      this.clock = options.clock ?? SYSTEM_CLOCK;
+      return;
+    }
+    throw new Error('SimulationSession requires an executor or a managed factory');
   }
 
   /** Generación de corrida actual: un load emitido o un paro la incrementa. */
@@ -114,6 +190,9 @@ export class SimulationSession {
     // vieja no puede aplicarse aunque la carga todavía espere turno.
     const epoch = ++this.epoch;
     return this.enqueue(async () => {
+      // Con la terminación anterior sin confirmar no se crea ni se despacha
+      // nada: el reemplazo recién arranca cuando el handle viejo terminó.
+      if (!this.available()) return failure(true, null);
       const revision = input.projectRevision ?? ++this.revisionCounter;
       const generation = ++this.sequenceCounter;
       const requestId = input.requestId ?? `load-${generation}`;
@@ -123,7 +202,8 @@ export class SimulationSession {
         projectRevision: revision,
         requestId,
       });
-      const outcome = await this.dispatch(request);
+      const outcome = await this.dispatchCommand(request);
+      if (outcome.timedOut || outcome.unavailable) return failure(true, null);
       if (this.epoch !== epoch) return failure(false, null);
       if (outcome.transportFailed || outcome.response === undefined) {
         this.loaded = null;
@@ -165,6 +245,7 @@ export class SimulationSession {
         // chequeo del runtime sólo descarta revisiones viejas, no futuras.
         return failure(false, engineError('stale_revision', 'la revisión del proyecto ya no coincide con la cargada'));
       }
+      if (!this.available()) return failure(true, null);
       const revision = input.projectRevision ?? loaded.revision;
       const requestId = input.requestId ?? `sim-${++this.sequenceCounter}`;
       const request = buildSimulateRequest({
@@ -174,7 +255,8 @@ export class SimulationSession {
         projectRevision: revision,
         requestId,
       });
-      const outcome = await this.dispatch(request);
+      const outcome = await this.dispatchCommand(request);
+      if (outcome.timedOut || outcome.unavailable) return failure(true, null);
       if (this.epoch !== epoch) return failure(false, null);
       if (outcome.transportFailed || outcome.response === undefined) return failure(true, null);
       const response = outcome.response;
@@ -202,8 +284,102 @@ export class SimulationSession {
     this.loaded = null;
   }
 
+  /** ¿Se puede crear/despachar? Sólo con la terminación anterior confirmada. */
+  private available(): boolean {
+    return this.retiring === null || this.retiring.confirmed;
+  }
+
+  private acquireHandle(): ManagedHandle | null {
+    if (!this.available()) return null;
+    if (this.handle === null) this.handle = this.managed!.create();
+    return this.handle;
+  }
+
+  /**
+   * Retira un handle: invalida su snapshot y resultado retenido, pide la
+   * terminación una sola vez y observa su confirmación por separado. Un throw
+   * síncrono o un rechazo dejan la terminación sin confirmar (fail closed).
+   */
+  private retire(handle: ManagedHandle): void {
+    if (this.handle !== null && this.handle.id === handle.id) this.handle = null;
+    if (this.retiring !== null && this.retiring.id === handle.id) return;
+    const record: RetiringHandle = { id: handle.id, confirmed: false };
+    this.retiring = record;
+    let termination: Promise<boolean>;
+    try {
+      termination = handle.terminate();
+    } catch {
+      return;
+    }
+    Promise.resolve(termination).then(
+      (stopped) => {
+        if (stopped) record.confirmed = true;
+      },
+      () => {
+        // La terminación falló: queda sin confirmar y no se reutiliza el handle.
+      },
+    );
+  }
+
+  private dispatchCommand(request: EngineRequest): Promise<DispatchOutcome> {
+    if (this.managed === null) {
+      // Camino legado: sin deadline, comportamiento intacto.
+      return this.dispatch(request);
+    }
+    const handle = this.acquireHandle();
+    if (handle === null) return Promise.resolve({ transportFailed: true, unavailable: true });
+    return this.dispatchManaged(handle, request).then((outcome) => {
+      if (outcome.timedOut) {
+        // Antes de exponer el fallo y de soltar la cola: retirar el handle e
+        // invalidar snapshot y resultado retenido.
+        this.retire(handle);
+        this.loaded = null;
+        this.lastAccepted = null;
+      }
+      return outcome;
+    });
+  }
+
+  /**
+   * Despacha en un handle gestionado con deadline. El deadline corre desde el
+   * despacho (no desde el encolado) y resuelve el llamador una sola vez; la
+   * terminación se observa aparte.
+   */
+  private dispatchManaged(handle: ManagedHandle, request: EngineRequest): Promise<DispatchOutcome> {
+    return new Promise<DispatchOutcome>((resolve) => {
+      let settled = false;
+      let timer: unknown;
+      const finish = (outcome: DispatchOutcome): void => {
+        if (settled) return;
+        settled = true;
+        if (timer !== undefined) this.clock.clearTimeout(timer);
+        resolve(outcome);
+      };
+      timer = this.clock.setTimeout(() => finish({ transportFailed: true, timedOut: true }), this.timeoutMs);
+      let execution: Promise<EngineResponse>;
+      try {
+        execution = Promise.resolve(handle.execute(request));
+      } catch {
+        finish({ transportFailed: true });
+        return;
+      }
+      execution.then(
+        (response) => {
+          // Identidad antes que cualquier otra correlación: una respuesta de un
+          // handle retirado no se aplica aunque la época y el requestId coincidan.
+          if (this.handle === null || this.handle.id !== handle.id) {
+            finish({ transportFailed: true });
+            return;
+          }
+          finish({ response, transportFailed: false });
+        },
+        () => finish({ transportFailed: true }),
+      );
+    });
+  }
+
   private dispatch(request: EngineRequest): Promise<DispatchOutcome> {
-    return this.executor.execute(request).then(
+    return this.executor!.execute(request).then(
       (response) => ({ response, transportFailed: false }),
       () => ({ transportFailed: true }),
     );

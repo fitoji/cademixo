@@ -26,6 +26,9 @@ export {
 export {
   SimulationSession,
   type LoadSessionInput,
+  type ManagedExecutorFactory,
+  type ManagedHandle,
+  type SessionClock,
   type SimulateSessionInput,
   type SimulationSessionOptions,
 } from './simulation-session.ts';
