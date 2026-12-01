@@ -71,7 +71,7 @@ Fecha: 2026-11-28 · rama `main` · v0.16.0
 - 🟡 Tres fallos E2E preexistentes, confirmados también en `main`: ver [fallos E2E preexistentes](docs/reportes/fallos-e2e-preexistentes.md).
 
 **Limitaciones declaradas**
-- La rotación es visual: el formato no expuso el campo de orientación.
+- No se puede girar ni espejar un componente con cables conectados: los bornes se derivan de los extremos de cable y el giro puede cambiar la tabla de conexiones. Desconectá los cables primero. Los componentes sin cables sí se orientan y el slot queda guardado en `geometry[17]`. Ver [rotación de componentes](docs/rotacion-componentes.md).
 - Los registros nuevos se agregan al final porque los ids deben ser estrictamente crecientes.
 - 1 de 161 registros sigue mal delimitado en `inversion-giro-cej.cade`.
 

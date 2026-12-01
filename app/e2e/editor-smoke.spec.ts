@@ -486,7 +486,7 @@ test('el atajo rebindeado ejecuta la acción', async ({ page }) => {
   await page.goto('/');
   const dialog = await openShortcuts(page);
   await dialog.getByRole('button', { name: 'Personalizar' }).click();
-  await dialog.locator('[data-shortcut-id="rotateRight"]').getByRole('button').click();
+  await dialog.locator('[data-shortcut-id="delete"]').getByRole('button').click();
   await page.keyboard.press('y');
   await page.keyboard.press('Escape');
 
