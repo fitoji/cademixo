@@ -32,17 +32,28 @@ test('el motor del arranque expone 4 puntos de conexión sobre el borde superior
 test('todo punto de conexión cae dentro o sobre su caja', () => {
   for (const name of ['arranque-paro-motor-3f.cad', 'ej0def.cad', 'inversion-giro-cej.cade']) {
     const project = load(name);
-    const boxes = new Map(
-      project.records
-        .filter((r) => r.kind === 'component')
-        .map((r) => [r.id, boundsOf(r)] as const)
-        .filter((entry): entry is [number, NonNullable<ReturnType<typeof boundsOf>>] => entry[1] !== null),
-    );
+    const boxes = new Map<number, NonNullable<ReturnType<typeof boundsOf>>[]>();
+    for (const r of project.records) {
+      if (r.kind !== 'component') continue;
+      const b = boundsOf(r);
+      if (!b) continue;
+      const list = boxes.get(r.id) ?? [];
+      list.push(b);
+      boxes.set(r.id, list);
+    }
     for (const [id, pins] of attachPoints(project.records)) {
-      const b = boxes.get(id)!;
+      const list = boxes.get(id) ?? [];
       for (const p of pins) {
-        assert.ok(p.x >= b.x - 0.01 && p.x <= b.x + b.w + 0.01, `${name}: ${id} pin x=${p.x} fuera de la caja`);
-        assert.ok(p.y >= b.y - 0.01 && p.y <= b.y + b.h + 0.01, `${name}: ${id} pin y=${p.y} fuera de la caja`);
+        assert.ok(
+          list.some(
+            (b) =>
+              p.x >= b.x - 0.01 &&
+              p.x <= b.x + b.w + 0.01 &&
+              p.y >= b.y - 0.01 &&
+              p.y <= b.y + b.h + 0.01,
+          ),
+          `${name}: ${id} pin (${p.x},${p.y}) fuera de todas sus cajas`,
+        );
       }
     }
   }

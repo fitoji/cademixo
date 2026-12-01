@@ -25,7 +25,7 @@ Regla del nombre sugerido, implementada en `app/src/format/filename.ts` (`cadFil
 | `CADe_S1` | `CADe_SIMU` | `*3*10501` → id 3, código 10501 (configuración de hoja) |
 | `arranque-paro-motor-3f.cad` | `CADe_SIMU` | `*0*2001` → id 0, código 2001 (`-KM1`) |
 
-El campo que parecía "versión" es el **id del primer registro**. Los ids son secuenciales por archivo. No hay versión de formato declarada.
+El campo que parecía "versión" es el **id del primer registro**. Los ids **no** son únicos ni están ordenados: CADe repite ids para componentes distintos y hasta escribe uno fuera de orden (`inversion-giro-cej.cade`). No hay versión de formato declarada.
 
 ## Delimitadores
 
@@ -56,11 +56,11 @@ Ejemplo (contactor `-KM1`, tipo `2001`):
 ✅ Un registro empieza en `*<id>*<código>#`, pero el mismo patrón aparece en la cola de la geometría (`...*4*5#`). Dos invariantes verificadas en las tres muestras:
 
 1. **El primer registro empieza exactamente donde termina el magic** (prefijo de 0 bytes). Anclarlo evita que un `...*0*0#` de la geometría empate en longitud con la cadena real y se lleve el primer lugar — bug real que apareció con `ej0def.cad`, donde el primer id es 25 y la geometría termina en `*0*0#`.
-2. **Los ids son estrictamente crecientes**, así que la subsecuencia creciente más larga sobre los candidatos restantes identifica los registros reales.
+2. **Los ids no discriminan**: CADe los repite (`inversion-giro-cej.cade`: 50, 62, 88, 127 y 154 dos veces) y puede escribirlos fuera de orden. El discriminante es la **longitud del registro**: los falsos positivos de la geometría duran 5-7 caracteres y un registro real, decenas. Se descartan candidatos con código 0 o 5 y span menor que 20 (o menor que la mitad del máximo para ese id).
 
 Implementado en `app/src/format/cade.ts`.
 
-⚠️ Limitación conocida: en `inversion-giro-cej.cade` queda 1 registro de 161 mal delimitado (código `5`, layout de 2 campos). El inventario lo expone vía `layouts` en vez de esconderlo.
+✅ Corrección (2026-12-01): la hipótesis de "ids estrictamente crecientes" era falsa. El parser descartaba por ella 6 registros reales de `inversion-giro-cej.cade` (5 ids repetidos + un 154 fuera de orden), con 6 componentes menos que en CADe. Ahora el archivo parsea 166 registros / 27 componentes y hace round-trip byte a byte.
 
 ## Código 8: etiquetas de texto
 
