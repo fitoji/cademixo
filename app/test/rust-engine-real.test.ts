@@ -199,7 +199,7 @@ test('el cortocircuito del fixture de cruce coincide con TypeScript', { skip }, 
 });
 
 test('el símbolo girado del fixture de paridad coincide con TypeScript', { skip }, async () => {
-  const records = buildProject(parse(readFileSync(join(HERE, 'fixtures', 'rotated-pin.cad'), 'latin1'))).records;
+  const records = buildProject(parse(readFileSync(join(HERE, '..', 'test-support', 'rotated-pin.cad'), 'latin1'))).records;
 
   const rust = createRustProcessFactory({ binary: binary! }).create();
   const typescript = new TypeScriptEngine();
