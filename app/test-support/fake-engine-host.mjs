@@ -62,15 +62,26 @@ function respond(line) {
     process.stdout.write('no-es-json\n');
     return;
   }
+  const overflow = options.get('overflow');
+  if (overflow !== undefined) {
+    // Línea enorme SIN salto: el adaptador debe acotar el buffer igual.
+    process.stdout.write('x'.repeat(Number(overflow) || 1024));
+    return;
+  }
   const request = JSON.parse(line);
   const load = request.command?.op === 'load';
   const result = load
     ? { op: 'load', data: { devices: [], supply: [0, 1] } }
     : { op: 'simulate', data: simulated() };
-  const payload = `${JSON.stringify({ ...request, ok: true, result })}\n`;
+  const response = { ...request, ok: true, result };
+  if (options.get('wrong-id') === 'true') response.requestId = `${request.requestId}-ajeno`;
   responses += 1;
   const exit = exitAfter !== null && responses >= exitAfter;
-  process.stdout.write(payload, () => {
+  process.stdout.write(`${JSON.stringify(response)}\n`, () => {
     if (exit) process.exit(0);
   });
+  if (options.get('unsolicited') === 'true') {
+    // Respuesta extra sin solicitud en vuelo: violación del protocolo.
+    process.stdout.write(`${JSON.stringify({ ...response, requestId: 'stray-1' })}\n`);
+  }
 }

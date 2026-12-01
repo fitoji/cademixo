@@ -27,9 +27,12 @@ export interface RustProcessOptions {
   cwd?: string;
   /** Presupuesto de cierre antes de escalar a SIGKILL (por defecto 2 s). */
   shutdownTimeoutMs?: number;
+  /** Tope de bytes por línea de protocolo, incluso sin salto (por defecto 8 MiB). */
+  maxLineBytes?: number;
 }
 
 const DEFAULT_SHUTDOWN_MS = 2_000;
+const DEFAULT_MAX_LINE_BYTES = 8 * 1024 * 1024;
 
 /** Fallo local del transporte con el proceso; nunca un fallo eléctrico. */
 export class RustTransportError extends Error {
@@ -42,12 +45,15 @@ export class RustTransportError extends Error {
 export function createRustProcessFactory(options: RustProcessOptions): ManagedExecutorFactory {
   const args = [...(options.args ?? [])];
   const shutdownTimeoutMs = options.shutdownTimeoutMs ?? DEFAULT_SHUTDOWN_MS;
+  const maxLineBytes = options.maxLineBytes ?? DEFAULT_MAX_LINE_BYTES;
+  if (!(maxLineBytes > 0)) throw new Error('maxLineBytes must be positive');
   return {
-    create: () => new RustProcessHandle(options.binary, args, options.cwd, shutdownTimeoutMs),
+    create: () => new RustProcessHandle(options.binary, args, options.cwd, shutdownTimeoutMs, maxLineBytes),
   };
 }
 
 type Pending = {
+  requestId: string;
   resolve: (response: EngineResponse) => void;
   reject: (error: Error) => void;
 };
@@ -57,14 +63,17 @@ class RustProcessHandle implements ManagedHandle {
   readonly exit: Promise<void>;
   private readonly child: ChildProcessWithoutNullStreams;
   private readonly shutdownTimeoutMs: number;
+  private readonly maxLineBytes: number;
   private resolveExit!: () => void;
   private pending: Pending | null = null;
   private buffer = '';
   private dead = false;
+  private violated = false;
   private spawnError: Error | null = null;
 
-  constructor(binary: string, args: string[], cwd: string | undefined, shutdownTimeoutMs: number) {
+  constructor(binary: string, args: string[], cwd: string | undefined, shutdownTimeoutMs: number, maxLineBytes: number) {
     this.shutdownTimeoutMs = shutdownTimeoutMs;
+    this.maxLineBytes = maxLineBytes;
     this.child = spawn(binary, args, {
       cwd,
       shell: false,
@@ -93,8 +102,9 @@ class RustProcessHandle implements ManagedHandle {
     return this.child.pid;
   }
 
-  execute(request: EngineRequest): Promise<EngineResponse> {    if (this.dead) {
-      return Promise.reject(new RustTransportError(this.spawnError?.message ?? 'el proceso ya terminó'));
+  execute(request: EngineRequest): Promise<EngineResponse> {
+    if (this.dead || this.violated) {
+      return Promise.reject(new RustTransportError(this.spawnError?.message ?? 'el proceso ya no está disponible'));
     }
     return new Promise<EngineResponse>((resolve, reject) => {
       if (this.pending !== null) {
@@ -102,6 +112,7 @@ class RustProcessHandle implements ManagedHandle {
         return;
       }
       this.pending = {
+        requestId: request.requestId,
         resolve: (response) => {
           this.pending = null;
           resolve(response);
@@ -120,7 +131,7 @@ class RustProcessHandle implements ManagedHandle {
 
   async terminate(): Promise<boolean> {
     if (this.dead) return true;
-    this.signal('SIGTERM');
+    if (!this.violated) this.signal('SIGTERM');
     if (await this.waitExit(this.shutdownTimeoutMs)) return true;
     this.signal('SIGKILL');
     return this.waitExit(this.shutdownTimeoutMs);
@@ -154,30 +165,58 @@ class RustProcessHandle implements ManagedHandle {
   }
 
   private consume(chunk: string): void {
+    if (this.violated) return;
     this.buffer += chunk;
     let index = this.buffer.indexOf('\n');
     while (index >= 0) {
       const line = this.buffer.slice(0, index).trim();
       this.buffer = this.buffer.slice(index + 1);
-      if (line.length > 0) this.accept(line);
+      if (line.length > 0) {
+        if (line.length > this.maxLineBytes) {
+          this.protocolViolation(new RustTransportError('respuesta fuera del límite del protocolo'));
+          return;
+        }
+        this.accept(line);
+        if (this.violated) return;
+      }
       index = this.buffer.indexOf('\n');
+    }
+    // Una línea sin salto también se acota: el buffer no crece sin tope.
+    if (this.buffer.length > this.maxLineBytes) {
+      this.protocolViolation(new RustTransportError('respuesta fuera del límite del protocolo'));
     }
   }
 
   private accept(line: string): void {
-    if (this.pending === null) {
-      // Una respuesta sin solicitud en vuelo es una violación del protocolo.
-      this.failPending(new RustTransportError('respuesta sin solicitud en vuelo'));
+    const pending = this.pending;
+    if (pending === null) {
+      this.protocolViolation(new RustTransportError('respuesta sin solicitud en vuelo'));
       return;
     }
     let response: EngineResponse;
     try {
       response = JSON.parse(line) as EngineResponse;
     } catch {
-      this.failPending(new RustTransportError('respuesta inválida del motor'));
+      this.protocolViolation(new RustTransportError('respuesta inválida del motor'));
       return;
     }
-    this.pending.resolve(response);
+    if (response.requestId !== pending.requestId) {
+      this.protocolViolation(new RustTransportError('respuesta con requestId ajeno'));
+      return;
+    }
+    pending.resolve(response);
+  }
+
+  /**
+   * Ruptura del protocolo: el proceso queda inservible. Se falla el comando y
+   * se retira por el mismo camino ya probado (`close` → `exit`), para que la
+   * sesión lo descarte sin reutilizarlo.
+   */
+  private protocolViolation(error: Error): void {
+    if (this.violated) return;
+    this.violated = true;
+    this.failPending(error);
+    this.signal('SIGKILL');
   }
 
   private failPending(error: Error): void {

@@ -184,3 +184,76 @@ test('un comando colgado vence el deadline y el proceso se retira al confirmarse
   const againOutcome = await again;
   assert.equal(againOutcome.ok, false);
 });
+
+test('una respuesta con requestId ajeno es fallo de transporte y retira el proceso', async () => {
+  const handles: ManagedHandle[] = [];
+  const base = createRustProcessFactory({ binary: process.execPath, args: [FIXTURE, '--wrong-id'] });
+  const factory = {
+    create: (): ManagedHandle => {
+      const handle = base.create();
+      handles.push(handle);
+      return handle;
+    },
+  };
+  const session = new SimulationSession({ managed: factory, timeoutMs: 5_000 });
+
+  const outcome = await session.load({ records: PR1.records, openRecords: openRecords() });
+  assert.equal(outcome.ok, false);
+  if (!outcome.ok) assert.equal(outcome.transportFailed, true);
+
+  assert.ok(handles[0]!.exit);
+  await handles[0]!.exit;
+  assert.equal(session.loadedRevision, null, 'el proceso se retiró');
+
+  const again = session.load({ records: PR1.records, openRecords: openRecords() });
+  await flush();
+  assert.equal(handles.length, 2, 'arranca un proceso nuevo tras la salida confirmada');
+  await handles[1]!.terminate();
+  const againOutcome = await again;
+  assert.equal(againOutcome.ok, false);
+});
+
+test('una respuesta no solicitada es fallo de protocolo y retira el proceso', async () => {
+  const handles: ManagedHandle[] = [];
+  const base = createRustProcessFactory({ binary: process.execPath, args: [FIXTURE, '--unsolicited'] });
+  const factory = {
+    create: (): ManagedHandle => {
+      const handle = base.create();
+      handles.push(handle);
+      return handle;
+    },
+  };
+  const session = new SimulationSession({ managed: factory, timeoutMs: 5_000 });
+
+  const first = await session.load({ records: PR1.records, openRecords: openRecords() });
+  assert.equal(first.ok, true, 'la respuesta válida se aplicó');
+
+  assert.ok(handles[0]!.exit);
+  await handles[0]!.exit;
+  assert.equal(session.loadedRevision, null, 'la línea extra retiró el proceso');
+});
+
+test('una línea que supera el tope sin salto es fallo de protocolo', async () => {
+  const handles: ManagedHandle[] = [];
+  const base = createRustProcessFactory({
+    binary: process.execPath,
+    args: [FIXTURE, '--overflow=4096'],
+    maxLineBytes: 128,
+  });
+  const factory = {
+    create: (): ManagedHandle => {
+      const handle = base.create();
+      handles.push(handle);
+      return handle;
+    },
+  };
+  const session = new SimulationSession({ managed: factory, timeoutMs: 5_000 });
+
+  const outcome = await session.load({ records: PR1.records, openRecords: openRecords() });
+  assert.equal(outcome.ok, false);
+  if (!outcome.ok) assert.equal(outcome.transportFailed, true);
+
+  assert.ok(handles[0]!.exit);
+  await handles[0]!.exit;
+  assert.equal(session.loadedRevision, null);
+});
