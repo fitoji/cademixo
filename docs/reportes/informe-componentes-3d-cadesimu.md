@@ -97,9 +97,38 @@ compartida de vértices/formas, no ser coordenadas.
   de los blobs; no está confirmada contra el código que los lee.
 - No se identificó la tabla compartida de formas a la que apuntan los índices.
 
+## Extracción realizada (2026-12-01, segundo intento)
+
+Los 23 blobs se extrajeron con P/Invoke y se versionaron en
+`docs/re/cadesimu-3d/` (junto con `decoded.json`, 24 archivos / 13,6 KB).
+
+Estructura confirmada:
+
+- `[u16 version=1, u16 cellW, u16 cellH, u16 count]`, seguido de `count` tokens
+  de 16 bits. Los `0x0000` separan grupos dentro de la lista.
+- Correlación con los bitmaps 2D del mismo id: el ancho del bitmap dividido por
+  `cellW` da el número de celdas, que coincide con `count` o con el número de
+  tokens. Ejemplos:
+  - id 159: bitmap `144x15` → 9 celdas de `16x15`; cabecera `[1,16,15,9]` y 9
+    tokens (`0x8011`…`0x8019`).
+  - id 171: bitmap `272x15` → 17 celdas de `16x15`; cabecera `[1,16,15,17]` y
+    17 tokens.
+  - id 128: bitmap `493x15` → 29 celdas de `17x15`; cabecera `[1,17,15,36]` y
+    36 tokens (algunas celdas tienen más de un token).
+- Los tokens agrupan en familias por byte alto (`0x80`, `0x81`, `0x82`, `0xE1`)
+  con un índice en el byte bajo. Parecen índices a una tabla compartida de
+  primitivas; es una **inferencia aún no confirmada**.
+
+Intento de localizar el lector con Ghidra: hay un único `PUSH 0xf1` en código,
+en el VA `0x894a66` dentro de `FUN_00894a30`. Esa función inicializa 20 entradas
+con un id de control 241 y parece código de diálogo, **no** el lector de recursos
+de tipo 241. No se identificó la tabla de formas; la copia de los blobs en
+`.rsrc` (VA `0x2a8bb90`) es sólo otra copia de los recursos, no código.
+
 ## Próximo paso
 
-Localizar en el binario el código que llama a `FindResource` con tipo 241 y
-seguir el uso de los índices hasta la tabla de formas. Con eso se podría
-reconstruir el dibujo isométrico y decidir si conviene llevarlo a cadeMixo como
-SVG (mismo enfoque que los bitmaps 2D ya documentados).
+Localizar el código que lee el tipo 241 vía la API de recursos de MFC
+(`MFC42D.DLL` se importa por ordinal; 467 entradas) y seguir los índices hasta
+la tabla de primitivas. Con eso se podría reconstruir el dibujo isométrico y
+decidir si conviene llevarlo a cadeMixo como SVG (mismo enfoque que los bitmaps
+2D ya documentados).
