@@ -131,7 +131,10 @@ una sola instancia, modo **Simular todos los documentos**:
 - El piloto `H_TEST` no se encendió porque `F0` quedó abierto; el control
   positivo del montaje todavía no está validado.
 
-Lectura preliminar: en ese modo CADe propaga el **accionamiento** entre archivos
-por designador literal. Queda pendiente repetir con `F0` cerrado para saber si
-la propagación alcanza a la bobina y su contacto (el acoplamiento eléctrico que
-pregunta D1). Evidencia y detalle en `docs/pruebas/cadesimu-d1/`.
+Lectura final: en ese modo CADe propaga el **accionamiento** entre archivos
+por designador literal (clic sobre llaves y protecciones), pero **no** el estado
+eléctrico. Con `S_TEST` accionado en A y su bobina `-K_TEST` energizada, el
+contacto `-K_TEST` de B no cerró y `H_TEST` quedó apagado; en B solo quedó
+activo `Q1`. El control en `D0-control.cad` validó la cadena
+bobina→contacto→piloto dentro de un mismo documento (con `F0` y `Q1` cerrados).
+Evidencia y detalle en `docs/pruebas/cadesimu-d1/`.

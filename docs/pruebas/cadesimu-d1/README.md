@@ -54,7 +54,7 @@ El montaje de referencia es:
 | Control: renombrado | — | No ejecutado | — | — |
 | D1: B local | — | No ejecutado | — | — |
 | D1: A activo | — | No ejecutado | — | — |
-| D1: todos | `Simular todos`, D0 activo | `S_TEST` conmutó en D0 **y en D1-A a la vez** | Los tres en Run; Stop deja los tres en edición | Ver abajo |
+| D1: todos | `Simular todos`, D0 activo | `S_TEST` conmutó en D0 **y en D1-A a la vez**; el `H_TEST` de B **no** se encendió | Los tres en Run; Stop deja los tres en edición | En B solo quedó activo `Q1` (reporte del usuario); ver abajo |
 | D1: todos, renombrado | — | No ejecutado | — | — |
 
 ## Ejecución del 2026-12-02
@@ -112,3 +112,31 @@ Segunda corrida sobre `D0-control.cad`, con `F0` **y** `Q1` cerrados:
 
 Queda pendiente el D1 eléctrico limpio (bobina en A → contacto y piloto en B)
 con `D0-control` cerrado y la ventana de B visible.
+
+
+## Ejecución D1 eléctrico (2026-12-02, tercera corrida)
+
+Montaje: `D1-A.cad` (selector `S_TEST` + bobina `-K_TEST`) y `D1-B.cad`
+(contacto `-K_TEST` + piloto `H_TEST`), modo **Simular todos los documentos**.
+`D0-control.cad` quedó abierto por error, pero eso no cambia la lectura de B:
+B tiene su propia alimentación y su propio piloto.
+
+Resultado observado:
+
+- El **clic** se propaga entre documentos por designador literal: accionar
+  `S_TEST` en D0/A también conmuta el de los otros documentos; cerrar `Q1` en
+  uno cierra el `Q1` de los demás.
+- El **estado eléctrico no se propaga**: con `S_TEST` accionado en A (bobina
+  `-K_TEST` de A energizada, igual que en el control D0), el contacto
+  `-K_TEST` de B **no** cerró y `H_TEST` quedó apagado. En B solo quedó activo
+  el contacto `Q1` (reporte directo del usuario durante la corrida).
+
+Lectura: `Simular todos los documentos` corre todos los documentos juntos y
+comparte el accionamiento (clic/estado de llaves) por designador, pero **no
+acopla los solvers**: una bobina de un archivo no mueve el contacto del mismo
+designador en otro archivo. El control D0 validó la cadena
+bobina→contacto→piloto dentro de un mismo documento.
+
+Caveat: en la captura, la ventana de A quedó recortada justo debajo del selector,
+así que la bobina de A no se ve en el frame; la conclusión eléctrica se apoya en
+el reporte del usuario sobre B y en el control D0.
