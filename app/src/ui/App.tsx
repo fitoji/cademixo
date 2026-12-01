@@ -25,6 +25,7 @@ import {
   SaveAllIcon,
   SaveIcon,
   SunIcon,
+  Table2Icon,
   Trash2Icon,
   Undo2Icon,
   UploadIcon,
@@ -188,6 +189,7 @@ import { SettingsDrawer } from './SettingsDrawer.tsx';
 import { ProjectSettingsDialog } from './ProjectSettingsDialog.tsx';
 import { TitleBlockDialog } from './TitleBlockDialog.tsx';
 import { ShortcutsDialog } from './ShortcutsDialog.tsx';
+import { ConnectionsDialog } from './ConnectionsDialog.tsx';
 import { SaveAsDialog } from './SaveAsDialog.tsx';
 import { RecoveryDialog } from './RecoveryDialog.tsx';
 import { getScope, setScope, subscribeScope } from '../symbols/scope.ts';
@@ -279,6 +281,7 @@ export function App(): JSX.Element {
   const canvasRef = useRef<SVGSVGElement | null>(null);
   const insertionBar = useRef<ComponentInsertionBarHandle | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [connectionsOpen, setConnectionsOpen] = useState(false);
   const [titleBlockOpen, setTitleBlockOpen] = useState(false);
   /** Propiedades/Avisos: el mismo Drawer lateral con dos entradas. */
   const [propertiesOpen, setPropertiesOpen] = useState(false);
@@ -287,6 +290,10 @@ export function App(): JSX.Element {
     // diálogo; el referente de atajos se abre sin esa competencia.
     setPropertiesOpen(false);
     setShortcutsOpen(true);
+  }, []);
+  const openConnections = useCallback(() => {
+    setPropertiesOpen(false);
+    setConnectionsOpen(true);
   }, []);
   const [sheetView, setSheetView] = useState<'propiedades' | 'avisos'>('propiedades');
   /**
@@ -2065,6 +2072,10 @@ export function App(): JSX.Element {
                     <FileTextIcon />
                     Encuadrar hoja
                   </MenubarItem>
+                  <MenubarItem onSelect={openConnections}>
+                    <Table2Icon />
+                    Tabla de conexiones
+                  </MenubarItem>
                 </MenubarGroup>
                 <MenubarSeparator />
                 <MenubarGroup>
@@ -2506,6 +2517,12 @@ export function App(): JSX.Element {
         open={shortcutsOpen}
         onOpenChange={setShortcutsOpen}
         componentShortcuts={componentShortcuts}
+      />
+
+      <ConnectionsDialog
+        open={connectionsOpen}
+        onOpenChange={setConnectionsOpen}
+        records={records}
       />
 
       <SaveAsDialog

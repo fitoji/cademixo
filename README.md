@@ -57,6 +57,7 @@ Fecha: 2026-11-28 · rama `main` · v0.16.0
 - ✅ Validaciones de red en vivo con acciones de arreglo.
 - ✅ Solver de contactores con enclavamiento y detección de lazos inestables, con simulación y avisos de fallo.
 - ✅ Extracción de netlist: aparatos agrupados por designador, redes por proyección.
+- ✅ **Tabla de conexiones** en **Ver**: una tabla por circuito (mando, fuerza), una fila por red con los bornes unidos, en el orden en que se lee el plano y con el retorno al final. Ver [tabla de conexiones](docs/tabla-conexiones.md).
 - ✅ **Barra de inserción de componentes**: teclear desde el lienzo, recorrer variantes con flechas, `Enter` prepara y el clic en el lienzo coloca. Misma búsqueda, catálogo y orden que la paleta. Flotante, arrastrable, acoplable al borde inferior y minimizable.
 - ✅ Dos mundos visuales (clásico y moderno) con modo día/noche y preferencias persistidas.
 - ✅ **Referencia de atajos**: el botón del lienzo abre un diálogo con los atajos globales, los gestos del lienzo y los atajos asignados a componentes del plano abierto.
