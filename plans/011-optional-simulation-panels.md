@@ -121,3 +121,37 @@ For each slice, add focused assertions first and demonstrate RED for product beh
 ## Maintenance notes
 
 When document ownership evolves, keep log and pins owned by the originating document/run/revision; only visibility is an application preference. If measured signals or playback are added later, define independently verified data and timing contracts before drawing graphs. When terminal projection changes, review the context panel and floating table with the same fixtures so neither invents connectivity.
+
+## Execution evidence
+
+All three slices are implemented on `motor-frontera` as review-sized units, `96858cf..c87d0cc`, every commit under the 400-line review budget:
+
+| Commit | Content | Authored lines |
+|---|---|---|
+| `eb46049` | Pure connection projection by connection row | 359 |
+| `d5ca302` | Projection edge and negative-network tests | 208 |
+| `99674e4` | `conexionesInspector` preference and its tests | 67 |
+| `728c305` | Section view `ComponentConnectionsPanel` | 194 |
+| `5e63f7a` | Section rendered from the Inspector, topology memoised | 62 |
+| `9727caa` | Layout fix: edge strip clear of the insertion bar and the drawer | 93 |
+| `2bc14cd` | Browser coverage for the section | 265 |
+| `dd88666` | Geometry tests for the two overlaps | 214 |
+| `c87d0cc` | Visual sweep evidence and captures | 266 |
+
+### Automated gates on the final tree
+
+- `pnpm test` → 1121 tests, 1116 pass, 0 fail, 5 skipped in a quiet run; under parallel load one or both of the pre-existing timing-scaling tests (`test/parse-perf.test.ts`, `test/wiring-performance.test.ts`) trip and pass in isolation (2/2 and 1/1 verified). No parser, wiring or model file is touched by this plan.
+- `pnpm test:e2e` → 95 passed, 2 skipped, 6 failed. A differential run against the base commit proves all six pre-existing: `canvas-hover.spec.ts:20` and `component-insertion-bar.spec.ts:142` fail identically at `96858cf`; `editor-smoke.spec.ts:166` and `:202` expect the sample `arranque-paro-motor-3f.cad` while `app/src/ui/samples.ts` starts with `motor_con_inversion_giro.cad` in both trees; `editor-smoke.spec.ts:620` and `:142` wait for a «Atajos del lienzo» button that does not exist in either tree; `editor-smoke.spec.ts:640` fails at base and passes on the final tree. The four spec files and `samples.ts` are byte-identical between the two commits.
+- `pnpm build` → exit 0 (`tsc --noEmit` plus Vite). `git diff --check` → clean.
+
+### Visual sweep
+
+Recorded in `docs/pruebas/paneles-011/README.md` with eight captures (Clásico, Moderno, Neon, Clara × 1440×900 and 1024×680), Chrome 158.0.8127.89, fixture `arranque-paro-motor-3f.cad`, eighteen checks per combination, zero console errors. The sweep found two layout defects — the insertion bar covering log rows, and the open Inspector leaving the strip's controls pointer-unreachable — both fixed in `9727caa` and pinned by geometry tests in `dd88666`.
+
+### Native review and closure
+
+Native `assess` of the exact committed range read `medium` with `reviewDue: false` (`under_budget`). An explicit review was requested anyway: `inspect` returned a ready target, but `START` answered `consent-declined-this-candidate` with `lineage_created: false`, so no lineage and no receipt exist for this candidate. The human accepted that `not-due` assessment as the delivery evidence for this plan on 2026-12-02, with the receipt absent rather than validated.
+
+### Not proven
+
+Pins clearing on reload or unmount cannot be observed by a test: they are React state only. The topology memo not recomputing on selection change is reviewed in code — selection is not among its direct dependencies — not asserted by a test, because that would need a production test hook. Cross-sheet peer Locate is unit-tested through the projection only: the current projection cannot produce a cross-sheet row because nets are keyed by sheet, and the available fixtures have one sheet. The 200-row cap, the transport-interruption end row and a late-response race across a document replacement are covered by unit and existing late-result tests, not by a browser case with both panels open.
