@@ -891,3 +891,217 @@ const VIEWPORTS = [
 type Caja = { x: number; y: number; width: number; height: number };
 
 /** Dos cajas se pisan si comparten algún punto interior. */
+function sePisan(a: Caja, b: Caja): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+/**
+ * Qué capa queda sobre el centro del control. Sólo sirve para explicar un
+ * fallo: la alcanzabilidad la decide el clic de prueba de Playwright, que espera
+ * a que la capa de arriba termine de moverse antes de golpear el punto.
+ */
+async function quienQuedaEncima(page: Page, control: Locator): Promise<string> {
+  const caja = (await control.boundingBox()) ?? { x: 0, y: 0, width: 0, height: 0 };
+  return page.evaluate(({ x, y }) => {
+    const arriba = document.elementFromPoint(x, y);
+    if (arriba === null) return 'fuera de la ventana';
+    if (arriba.closest('[data-component-insertion-bar]') !== null) {
+      return 'debajo de la barra de inserción';
+    }
+    if (arriba.closest('[data-slot="drawer-viewport"]') !== null) return 'debajo del Inspector';
+    return `el centro lo recibe un ${arriba.tagName.toLowerCase()}`;
+  }, { x: caja.x + caja.width / 2, y: caja.y + caja.height / 2 });
+}
+
+/**
+ * El puntero llega al control: clic de prueba de Playwright —estabilidad e
+ * impacto del punto— y, para el mensaje, la capa que quedó encima.
+ */
+async function punteroEnElCentro(page: Page, control: Locator, etiqueta: string): Promise<string> {
+  await expect(control).toBeVisible();
+  try {
+    await control.click({ trial: true, timeout: 5_000 });
+  } catch {
+    return `no llega: ${await quienQuedaEncima(page, control)}`;
+  }
+  return 'alcanzable';
+}
+
+/** Filas y botones de una región del borde, con el rótulo para el mensaje. */
+async function piezasDeLaFranja(region: Locator): Promise<{ caja: Caja; que: string }[]> {
+  const piezas = region.locator('li, button');
+  const total = await piezas.count();
+  const salida: { caja: Caja; que: string }[] = [];
+  for (let i = 0; i < total; i += 1) {
+    const pieza = piezas.nth(i);
+    const caja = await pieza.boundingBox();
+    if (caja === null) continue;
+    const rotulo =
+      (await pieza.getAttribute('aria-label')) ??
+      (await pieza.innerText()).replace(/\s+/g, ' ').trim().slice(0, 48);
+    salida.push({ caja, que: rotulo });
+  }
+  return salida;
+}
+
+/**
+ * Cuánto baja la sombra aplicada a la barra, derivada del token vigente: una
+ * capa con desplazamiento, desenfoque y expansión negativa puede no llegar tan
+ * abajo como su desenfoque nominal.
+ */
+async function sombraHaciaAbajo(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const barra = document.querySelector('[data-component-insertion-bar]');
+    if (barra === null) return 0;
+    const sombra = getComputedStyle(barra).boxShadow;
+    if (sombra === '' || sombra === 'none') return 0;
+    const capas: string[] = [];
+    let profundidad = 0;
+    let actual = '';
+    for (const caracter of sombra) {
+      if (caracter === '(') profundidad += 1;
+      else if (caracter === ')') profundidad -= 1;
+      if (caracter === ',' && profundidad === 0) {
+        capas.push(actual);
+        actual = '';
+        continue;
+      }
+      actual += caracter;
+    }
+    capas.push(actual);
+    let abajo = 0;
+    for (const capa of capas) {
+      const largos = (capa.match(/-?[\d.]+px/g) ?? []).map((valor) => Number.parseFloat(valor));
+      if (largos.length < 2) continue;
+      const desplazamientoY = largos[1] ?? 0;
+      const desenfoque = largos[2] ?? 0;
+      const expansion = largos[3] ?? 0;
+      abajo = Math.max(abajo, desplazamientoY + Math.max(desenfoque + expansion, 0));
+    }
+    return Math.round(abajo);
+  });
+}
+
+test.describe('superposiciones del borde', () => {
+  for (const viewport of VIEWPORTS) {
+    const tamano = `${viewport.width}×${viewport.height}`;
+
+    test(`la barra de inserción no tapa filas ni acciones del borde a ${tamano}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await page.goto('/');
+      await cargarControles(page);
+
+      // Tres fijados dan a la franja filas reales de los dos paneles: la barra
+      // flotante nunca puede quedar sobre ninguna de ellas.
+      await fijar(page, '45');
+      await fijar(page, '46');
+      await fijar(page, '44');
+
+      const casillaRegistro = await casillaDePanel(page, PANEL);
+      await casillaRegistro.click();
+      const casillaFijados = await casillaDePanel(page, FIJADOS);
+      await casillaFijados.click();
+      await cerrarMenu(page);
+      await expect(registro(page)).toBeVisible();
+      await expect(fijados(page).getByRole('listitem')).toHaveCount(3);
+
+      // El borde se comió alto del lienzo: el esquema se reencuadra entero.
+      await encuadrar(page);
+      await arrancar(page);
+      await expect(page.locator('footer').getByText(ESTABLE)).toBeVisible();
+
+      // Una transición observada deja las dos filas típicas del registro y su
+      // acción «Ir»: inicio y protección disparada.
+      const q1 = await componente(page, '26');
+      await page.mouse.click(q1.x, q1.y);
+      await page.mouse.click(q1.x, q1.y);
+      await expect(q1.locator).toHaveAttribute('data-state', 'tripped');
+      const ir = registro(page).getByRole('button', { name: 'Ir a Q1, hoja 1' });
+      await expect(ir).toBeVisible();
+
+      const barra = (await page.locator('[data-component-insertion-bar]').boundingBox())!;
+      const sombra = await sombraHaciaAbajo(page);
+      // La barra flota y su sombra cae hacia abajo: lo que hay que medir es esa
+      // caja extendida, no el borde nominal.
+      const barraYSuSombra: Caja = { ...barra, height: barra.height + sombra };
+      const piezas = [
+        ...(await piezasDeLaFranja(registro(page))),
+        ...(await piezasDeLaFranja(fijados(page))),
+      ];
+      expect(piezas.length).toBeGreaterThan(6);
+      for (const { caja, que } of piezas) {
+        expect(sePisan(barra, caja), `«${que}» queda debajo de la barra de inserción`).toBe(false);
+        expect(sePisan(barraYSuSombra, caja), `la sombra de la barra toca «${que}»`).toBe(false);
+      }
+
+      // Y las acciones del borde reciben el puntero, no la barra.
+      const acciones: [string, Locator][] = [
+        ['Cerrar registro de simulación', registro(page).getByRole('button', { name: 'Cerrar registro de simulación' })],
+        ['Ir a Q1, hoja 1', ir],
+        ['Cerrar controles fijados', fijados(page).getByRole('button', { name: 'Cerrar controles fijados' })],
+        [`Accionar ${PULSADOR}`, accionar(page, PULSADOR)],
+        [`Soltar ${PULSADOR}`, soltar(page, PULSADOR)],
+      ];
+      for (const [etiqueta, control] of acciones) {
+        expect(await punteroEnElCentro(page, control, etiqueta), etiqueta).toBe('alcanzable');
+      }
+    });
+
+    test(`con el Inspector abierto los controles del borde siguen accionándose a ${tamano}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await page.goto('/');
+      await cargarControles(page);
+
+      // Un fijado y las dos franjas: lo que el cajón tapaba en el barrido.
+      await fijar(page, '45');
+      const casillaRegistro = await casillaDePanel(page, PANEL);
+      await casillaRegistro.click();
+      const casillaFijados = await casillaDePanel(page, FIJADOS);
+      await casillaFijados.click();
+      await cerrarMenu(page);
+      await encuadrar(page);
+
+      await arrancar(page);
+      await expect(page.locator('footer').getByText(ESTABLE)).toBeVisible();
+
+      // El disparo se hace con el cajón cerrado: el lienzo está entero.
+      const q1 = await componente(page, '26');
+      await page.mouse.click(q1.x, q1.y);
+      await page.mouse.click(q1.x, q1.y);
+      await expect(q1.locator).toHaveAttribute('data-state', 'tripped');
+      await expect(registro(page).getByRole('button', { name: 'Ir a Q1, hoja 1' })).toBeVisible();
+
+      // Abrir el Inspector sin accionar nada: un cable se selecciona.
+      const cable = await cableSuelto(page);
+      await page.mouse.click(cable.x, cable.y);
+      await expect(inspector(page)).toBeVisible();
+
+      const acciones: [string, Locator][] = [
+        ['Cerrar registro de simulación', registro(page).getByRole('button', { name: 'Cerrar registro de simulación' })],
+        ['Ir a Q1, hoja 1', registro(page).getByRole('button', { name: 'Ir a Q1, hoja 1' })],
+        ['Cerrar controles fijados', fijados(page).getByRole('button', { name: 'Cerrar controles fijados' })],
+        [`Accionar ${PULSADOR}`, accionar(page, PULSADOR)],
+        [`Soltar ${PULSADOR}`, soltar(page, PULSADOR)],
+      ];
+      for (const [etiqueta, control] of acciones) {
+        expect(await punteroEnElCentro(page, control, etiqueta), etiqueta).toBe('alcanzable');
+      }
+
+      // Y no sólo alcanzables: el clic real hace lo de siempre.
+      await accionar(page, PULSADOR).click();
+      await expect(fijados(page)).toContainText('accionado');
+      await registro(page).getByRole('button', { name: 'Ir a Q1, hoja 1' }).click();
+      await expect(q1.locator.locator('rect[stroke="var(--select)"]')).toHaveCount(1);
+
+      // Cerrar un panel con su X sigue sin tocar el otro ni el cajón.
+      await soltar(page, PULSADOR).click();
+      await expect(fijados(page)).toContainText('Sin controles fijados');
+      await fijados(page).getByRole('button', { name: 'Cerrar controles fijados' }).click();
+      await expect(fijados(page)).toHaveCount(0);
+      await expect(registro(page)).toBeVisible();
+      await registro(page).getByRole('button', { name: 'Cerrar registro de simulación' }).click();
+      await expect(registro(page)).toHaveCount(0);
+      await expect(inspector(page)).toBeVisible();
+    });
+  }
+});
