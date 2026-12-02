@@ -62,8 +62,11 @@
 
 /* El grosor de la tinta entra por variable: el hover y la selección lo suben
    desde el grupo en vez de repintar cada trazo por separado. */
-.sym path {
+.sym path:where(:not([stroke])) {
   stroke: var(--ink);
+}
+
+.sym path {
   stroke-width: var(--sym-stroke-w, 0.26);
   stroke-linejoin: round;
   stroke-linecap: round;

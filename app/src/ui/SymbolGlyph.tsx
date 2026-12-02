@@ -11,7 +11,7 @@ import {
   type Matrix,
   type Transform,
 } from '../model/transform.ts';
-import { resolveSymbol, type Shape } from '../symbols/library.ts';
+import { resolveSymbol, SHAPE_INKS, type Shape } from '../symbols/library.ts';
 import { bladeTransform, rotorArrow, rotorReversed, shapesBounds, type BladeState } from '../symbols/draw.ts';
 import { getSettings, pinRadius, pinStroke, subscribeSettings } from './settings.ts';
 
@@ -143,6 +143,7 @@ export function SymbolGlyph({
         <path
           key={`s${i}`}
           d={s.d}
+          stroke={s.ink ? `var(--${s.ink}, ${SHAPE_INKS[s.ink]})` : undefined}
           className={[s.fill ? 'fill' : '', s.thin ? 'thin' : '', s.dashed ? 'dashed' : '', s.lamp ? 'lamp' : ''].filter(Boolean).join(' ') || undefined}
           style={s.blade ? bladeStyle(s, bladeState) : undefined}
         />
