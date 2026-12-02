@@ -15,6 +15,7 @@ import {
   MonitorIcon,
   MoonIcon,
   PaletteIcon,
+  PanelsTopLeftIcon,
   PlayIcon,
   SquareIcon,
   FlipHorizontal2Icon,
@@ -116,6 +117,15 @@ import {
 } from './save-coordinator.ts';
 import { isApplePlatform, isTypingTarget, ownsSpaceKey, useShortcut, useShortcutHint } from './shortcuts.ts';
 import { getBindings, keyEventToKeys, subscribeBindings } from './shortcut-bindings.ts';
+import { SimulationEventPanel } from './SimulationEventPanel.tsx';
+import {
+  beginLog,
+  emptyLog,
+  endLog,
+  observeSample,
+  type SimulationEventLog,
+  type SimulationEventTarget,
+} from './simulation-events.ts';
 import { JUNCTION_TEMPLATE, WIRE_TEMPLATES } from '../symbols/templates.ts';
 import { templateForPlacement } from '../symbols/place.ts';
 import { blankDocument } from '../format/blank.ts';
@@ -346,6 +356,17 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
   const [running, setRunning] = useState(false);
+  /**
+   * Registro de simulación: lo observa la App, no el panel. `eventLogHash`
+   * guarda la revisión del dibujo que el registro describe; si el documento
+   * cambia, el texto queda legible pero sus acciones dejan de ofrecerse.
+   */
+  const [eventLog, setEventLog] = useState<SimulationEventLog>(emptyLog);
+  const [eventLogHash, setEventLogHash] = useState<string | null>(null);
+  /** Token del documento abierto: un callback en vuelo no escribe en otro registro. */
+  const eventLogToken = useRef(0);
+  /** Aparatos señalados con «Ir» desde el registro: marca neutra, no selección. */
+  const [locate, setLocate] = useState<{ ids: number[] } | null>(null);
   /** Fallo eléctrico detectado en el paso actual: abre el diálogo y para la simulación. */
   const [faultDialog, setFaultDialog] = useState<SimulationFault | null>(null);
   /**
@@ -561,6 +582,25 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
       handle: FileSystemFileHandle | null = null,
       options: { bindings?: Record<string, string>; mode?: 'cade' | 'mixo' } = {},
     ) => {
+      // Reemplazo de documento: la corrida viva pertenece al dibujo anterior.
+      // Se detiene y se invalida igual que un paro, y el registro arranca vacío:
+      // un arranque o un paso en vuelo no puede publicar estado de otro dibujo.
+      session.stop();
+      eventLogToken.current += 1;
+      setRunning(false);
+      setStartPending(false);
+      setSnapshot(null);
+      setAccepted(null);
+      setFaultDialog(null);
+      clearPulses();
+      setPressedRecords([]);
+      setProtectionStates({});
+      setTrippedProtections([]);
+      setChangeovers({});
+      lastEnergized.current = new Set();
+      setEventLog(emptyLog());
+      setEventLogHash(null);
+      setLocate(null);
       const mode = options.mode ?? 'cade';
       const hash = drawingHash(text);
       setState(createEditor(text));
@@ -581,7 +621,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
       setPreview(null);
       setFitToken((t) => t + 1);
     },
-    [],
+    [session, clearPulses],
   );
 
   /**
@@ -1296,6 +1336,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
         // sola; el próximo arranque explícito vuelve a cargar antes de simular.
         setRunning(false);
         setStartPending(false);
+        setEventLog((log) => endLog(log, 'transporte', performance.now()));
       }
     };
     void run();
@@ -1332,6 +1373,50 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   }, [step, trippedProtections]);
 
   /**
+   * Resuelve el id de un aparato a su rótulo verificado. Sin registro de
+   * componente no hay destino: la fila del registro queda informativa.
+   */
+  const eventTarget = useCallback(
+    (id: string): SimulationEventTarget | null => {
+      const recordId = Number(id);
+      if (!project || !Number.isInteger(recordId)) return null;
+      const rec = project.records.find(
+        (candidate) => candidate.id === recordId && candidate.kind === 'component',
+      );
+      if (!rec) return null;
+      return {
+        recordId: rec.id,
+        designator: rec.designator,
+        sheet: rec.sheet,
+        label: rec.designator === '' ? `Componente ${rec.id}` : rec.designator,
+      };
+    },
+    [project],
+  );
+
+  /**
+   * Registro de simulación: observa el paso **ya aceptado** y las protecciones
+   * disparadas, sin volver a llamar al solver ni leer el DOM. Sólo anota
+   * cambios de la muestra: un frame repetido no inventa flancos.
+   */
+  useEffect(() => {
+    if (!step) return;
+    const now = performance.now();
+    setEventLog((log) =>
+      observeSample(
+        log,
+        {
+          energized: step.state.energized,
+          tripped: trippedProtections.map(String),
+          fault: step.fault ? { detail: 'Falla eléctrica detectada' } : null,
+        },
+        now,
+        eventTarget,
+      ),
+    );
+  }, [step, trippedProtections, eventTarget]);
+
+  /**
    * Un corte detectado es un flanco: CADe para la simulación y muestra el error.
    * Se hace en efecto, no durante el render, y se limpia el estado transitorio
    * igual que en el botón de parada para que no sobreviva un pulso agendado.
@@ -1346,6 +1431,10 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     setTrippedProtections([]);
     setChangeovers({});
     lastEnergized.current = new Set();
+    // El registro cierra con su propio motivo. La fila de la falla se escribió
+    // antes, en el observador; `endLog` es idempotente, así que un segundo
+    // cierre no reescribe el motivo real.
+    setEventLog((log) => endLog(log, 'falla', performance.now()));
     setFaultDialog(fault);
     // El mismo corte entra al sistema de avisos: queda en la lista y el lienzo
     // marca el punto detectado, aunque el diálogo se cierre.
@@ -1362,7 +1451,32 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   useEffect(() => {
     setLastFault(null);
     setHighlight(null);
+    // La marca de «Ir» señala un punto de la revisión anterior.
+    setLocate(null);
   }, [state?.text]);
+
+  /**
+   * «Ir» del registro: abre la hoja del aparato con el encuadre existente y lo
+   * señala con una marca neutra. No selecciona ni acciona el aparato: no es un
+   * clic en el símbolo.
+   */
+  const irAEvento = useCallback(
+    (target: SimulationEventTarget): void => {
+      if (!project) return;
+      const sheets = project.sheets.length;
+      if (sheets === 0) return;
+      setActiveSheet(Math.max(0, Math.min(sheets - 1, target.sheet)));
+      setSheetFitToken((t) => t + 1);
+      setLocate({ ids: [target.recordId] });
+    },
+    [project],
+  );
+
+  /** Cambiar de hoja a mano descarta la marca de «Ir» de la hoja anterior. */
+  const cambiarHoja = useCallback((index: number): void => {
+    setLocate(null);
+    setActiveSheet(index);
+  }, []);
 
   /**
    * Aviso de arranque: usa el MISMO resultado que el badge (este `step`), no un
@@ -1525,6 +1639,9 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     }
     if (startingRef.current) return;
     startingRef.current = true;
+    // Token del documento al arrancar: si el dibujo se reemplaza mientras el
+    // motor responde, este arranque no abre un registro del documento ajeno.
+    const token = eventLogToken.current;
     try {
       setFaultDialog(null);
       // Un nuevo arranque invalida el corte anterior y su marca en el lienzo.
@@ -1542,6 +1659,11 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
         setStartPending(false);
         return;
       }
+      if (eventLogToken.current !== token) {
+        setRunning(false);
+        setStartPending(false);
+        return;
+      }
       if (!outcome.ok) {
         // Sin revisión cargada aceptada (fallo de build o transporte): no se
         // puede afirmar “sin alimentación” desde un pendiente o un fallo del motor.
@@ -1555,6 +1677,10 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
       setSnapshot(outcome.snapshot);
       setAccepted(null);
       setRunning(true);
+      // Registro nuevo sólo en el arranque aceptado: un intento fallido o viejo
+      // no borra el registro anterior, que sigue disponible para inspección.
+      setEventLog(beginLog(performance.now(), { energized: [], tripped: [], fault: null }));
+      setEventLogHash(state ? drawingHash(state.text) : null);
       cue('simulación inicia');
       // El aviso lo da el efecto, con el primer paso aceptado por la sesión: el
       // mismo resultado que muestra el badge del pie.
@@ -1572,6 +1698,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
       // El paro invalida la corrida activa de la sesión: una respuesta tardía
       // no puede reactivar una simulación detenida.
       session.stop();
+      setEventLog((log) => endLog(log, 'detenido', performance.now()));
       setRunning(false);
       cue('simulación detiene');
       setStartPending(false);
@@ -2000,6 +2127,14 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     );
   }
 
+  // «Ir» sólo tiene sentido sobre el dibujo que el registro describe: al editar,
+  // el texto queda legible pero la acción se retira. Cualquier reemplazo de
+  // documento reinicia el registro y el token en el mismo commit.
+  const puedeUbicar =
+    settings.registroSimulacion &&
+    eventLog.events.length > 0 &&
+    eventLogHash !== null &&
+    eventLogHash === drawingHash(state.text);
   const componentCount = project.records.filter((r) => r.kind === 'component').length;
   const wireCount = project.records.filter((r) => r.kind === 'connection').length;
 
@@ -2009,7 +2144,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
       onPick={paletteOnPick}
       sheets={project.sheets}
       activeSheet={activeSheet}
-      onSheet={setActiveSheet}
+      onSheet={cambiarHoja}
     />
   );
 
@@ -2253,6 +2388,20 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
                     <Table2Icon />
                     Tabla de conexiones
                   </MenubarItem>
+                  <MenubarSub>
+                    <MenubarSubTrigger>
+                      <PanelsTopLeftIcon />
+                      Paneles
+                    </MenubarSubTrigger>
+                    <MenubarSubContent>
+                      <MenubarCheckboxItem
+                        checked={settings.registroSimulacion}
+                        onCheckedChange={(checked) => setSettings({ registroSimulacion: checked === true })}
+                      >
+                        Registro de simulación
+                      </MenubarCheckboxItem>
+                    </MenubarSubContent>
+                  </MenubarSub>
                 </MenubarGroup>
                 <MenubarSeparator />
                 <MenubarGroup>
@@ -2546,6 +2695,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
                 cornerRadius={floatingChrome ? WIRE_CORNER_RADIUS : 0}
                 phaseByWire={phaseByWire}
                 highlight={highlight}
+                locate={locate}
                 onZoom={setZoom}
                 onInsertVertex={onInsertVertex}
                 onVertexSelect={onVertexSelect}
@@ -2560,6 +2710,20 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
             </ResizablePanel>
 
           </Resizable>
+
+          {/* Borde del área de trabajo, en el layout: una franja debajo del
+              diagrama, sin capa modal ni trampa de foco. */}
+          {settings.registroSimulacion && (
+            <SimulationEventPanel
+              log={eventLog}
+              canLocate={puedeUbicar}
+              onClose={() => {
+                setSettings({ registroSimulacion: false });
+                setLocate(null);
+              }}
+              onLocate={irAEvento}
+            />
+          )}
 
           <ComponentInsertionBar
             ref={insertionBar}

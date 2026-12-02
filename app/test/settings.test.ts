@@ -37,6 +37,7 @@ test('sin nada guardado valen los ajustes por defecto', () => {
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
   });
 });
 
@@ -60,6 +61,7 @@ test('un objeto parcial completa cada campo con su default', () => {
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
   });
   assert.deepEqual(parseSettings('{"autoCierre":true}'), {
     pinSize: 'normal',
@@ -72,6 +74,7 @@ test('un objeto parcial completa cada campo con su default', () => {
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
   });
 });
 
@@ -88,6 +91,7 @@ test('un valor desconocido cae sólo al default de su campo', () => {
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
   });
   assert.deepEqual(parseSettings('{"pinSize":"chico","wireWidth":"fino"}'), {
     pinSize: 'chico',
@@ -100,6 +104,7 @@ test('un valor desconocido cae sólo al default de su campo', () => {
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
   });
 });
 
@@ -117,6 +122,7 @@ test('un tipo equivocado cae sólo al default de su campo', () => {
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
   });
 });
 
@@ -139,6 +145,7 @@ test('serializar y volver a parsear devuelve los mismos ajustes', () => {
       sonidoMotor: true,
       cableHandling: 'actual',
       wireDraw: 'clics',
+      registroSimulacion: false,
     },
     {
       pinSize: 'grande',
@@ -151,6 +158,7 @@ test('serializar y volver a parsear devuelve los mismos ajustes', () => {
       sonidoMotor: false,
       cableHandling: 'actual',
       wireDraw: 'clics',
+      registroSimulacion: false,
     },
   ] as const;
   for (const settings of values) {
@@ -167,6 +175,7 @@ test('serializar y volver a parsear devuelve los mismos ajustes', () => {
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
   });
   assert.deepEqual(JSON.parse(text), {
     pinSize: 'grande',
@@ -179,6 +188,7 @@ test('serializar y volver a parsear devuelve los mismos ajustes', () => {
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
   });
 });
 
@@ -212,6 +222,7 @@ test('una orientación inválida cae a horizontal sin tocar los otros campos', (
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
   });
 });
 
@@ -328,6 +339,7 @@ test('sin storage el store arranca en los defaults y avisa sólo al cambiar', ()
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
   });
   assert.equal(avisos, 1);
 
@@ -343,6 +355,7 @@ test('sin storage el store arranca en los defaults y avisa sólo al cambiar', ()
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
   });
   assert.equal(avisos, 2);
 
@@ -389,6 +402,7 @@ test('setSettings persiste el objeto mezclado bajo la clave y no escribe si nada
       sonidoMotor: true,
       cableHandling: 'actual',
       wireDraw: 'clics',
+      registroSimulacion: false,
     });
     assert.equal(store.get(SETTINGS_KEY), serializeSettings(getSettings()));
 
@@ -457,6 +471,7 @@ test('un localStorage viejo sin los sonidos sigue funcionando con los defaults',
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
   });
   // Interfaz, simulación y motor suenan de entrada.
   assert.equal(parseSettings('{}').sonidosInterfaz, true);
@@ -477,6 +492,7 @@ test('un valor que no es booleano cae sólo al default de su campo de sonido', (
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
   });
   // El campo inválido no arrastra al otro: el que vale, se respeta.
   assert.deepEqual(parseSettings('{"sonidosInterfaz":null,"sonidosSimulacion":true}'), {
@@ -503,6 +519,7 @@ test('un localStorage sin el mute parsea con el sonido prendido', () => {
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
   });
 });
 
@@ -524,6 +541,7 @@ test('un valor que no es booleano en el mute cae sólo al default de ese campo',
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
   });
 });
 
@@ -545,6 +563,7 @@ test('un localStorage sin el zumbido del motor lo deja prendido', () => {
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
   });
   // Y el interruptor guardado vuelve tal cual.
   assert.equal(parseSettings('{"sonidoMotor":true}').sonidoMotor, true);
@@ -566,6 +585,7 @@ test('un valor que no es booleano en el zumbido cae sólo al default de ese camp
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
   });
 });
 
@@ -609,4 +629,22 @@ test('una forma de dibujar cables desconocida cae a dos clics sin tocar los dem�
     ...DEFAULT_SETTINGS,
     pinSize: 'grande',
   });
+});
+
+// --- Registro de simulación (011) -----------------------------------------
+
+test('el registro de simulación arranca apagado y sólo se enciende con un booleano', () => {
+  assert.equal(DEFAULT_SETTINGS.registroSimulacion, false);
+  assert.equal(parseSettings(null).registroSimulacion, false);
+  assert.equal(parseSettings('{"registroSimulacion":true}').registroSimulacion, true);
+  // Un tipo equivocado o un valor ausente no encienden el panel por accidente.
+  assert.equal(parseSettings('{"registroSimulacion":"si"}').registroSimulacion, false);
+  assert.equal(parseSettings('{"registroSimulacion":1}').registroSimulacion, false);
+  assert.equal(parseSettings('{"autoCierre":true}').registroSimulacion, false);
+});
+
+test('la visibilidad del registro sobrevive el round-trip de serialización', () => {
+  const guardado = serializeSettings({ ...DEFAULT_SETTINGS, registroSimulacion: true });
+  assert.equal(parseSettings(guardado).registroSimulacion, true);
+  assert.deepEqual(parseSettings(serializeSettings(DEFAULT_SETTINGS)), DEFAULT_SETTINGS);
 });
