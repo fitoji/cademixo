@@ -256,6 +256,14 @@ const LAYOUT_AUTOSAVE_ID = 'paneles';
 const LAYOUT_STORAGE = layoutStorage();
 
 /**
+ * Ancho del drawer de Propiedades: el mismo `w-[288px] max-w-[88vw]` de
+ * `src/components/ui/sheet.tsx`, escrito una sola vez acá. Mientras el
+ * Inspector está abierto, la franja del borde se retira exactamente ese ancho
+ * para que sus botones no queden debajo del cajón.
+ */
+const INSPECTOR_DRAWER_WIDTH = 'min(288px, 88vw)';
+
+/**
  * Estado de una protección: `'closed'` conduce, `'open'` corta. Sin acción del
  * usuario vale el del código: los automáticos y disyuntores arrancan abiertos
  * (`startsOpen`), como en CADeSimu.
@@ -2808,78 +2816,99 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
           </Button>
         </header>
 
-        <div className={cn('relative flex min-h-0 flex-1 flex-col', insertionBarDocked && 'pb-9')}>
+        <div className="relative flex min-h-0 flex-1 flex-col">
           {/* La paleta va arriba en horizontal y a la izquierda del lienzo en
               vertical: es la misma pieza, cambia sólo dónde se monta. */}
           {settings.paneles === 'horizontal' && palette}
-          <Resizable
-            orientation="horizontal"
-            autoSaveId={LAYOUT_AUTOSAVE_ID}
-            storage={LAYOUT_STORAGE}
-            className="min-h-0 flex-1"
-          >
-            {/* En vertical la paleta es un panel más; en horizontal la barra de
-                arriba conserva su alto y el grupo empieza en la fila del lienzo. */}
-            {settings.paneles === 'vertical' && (
-              <>
-                <ResizablePanel id="paleta" defaultSize="232px" minSize="160px" maxSize="420px">
-                  {palette}
-                </ResizablePanel>
-                <ResizableHandle aria-label="Redimensionar paleta" />
-              </>
-            )}
+          {/* El bloque del diagrama es el contenedor de la barra flotante: su
+              «abajo» es el borde del lienzo, así la barra nunca se dibuja sobre
+              la franja del borde que va después. La barra acoplada reserva su
+              alto acá adentro. */}
+          <div className={cn('relative flex min-h-0 flex-1 flex-col', insertionBarDocked && 'pb-9')}>
+            <Resizable
+              orientation="horizontal"
+              autoSaveId={LAYOUT_AUTOSAVE_ID}
+              storage={LAYOUT_STORAGE}
+              className="min-h-0 flex-1"
+            >
+              {/* En vertical la paleta es un panel más; en horizontal la barra de
+                  arriba conserva su alto y el grupo empieza en la fila del lienzo. */}
+              {settings.paneles === 'vertical' && (
+                <>
+                  <ResizablePanel id="paleta" defaultSize="232px" minSize="160px" maxSize="420px">
+                    {palette}
+                  </ResizablePanel>
+                  <ResizableHandle aria-label="Redimensionar paleta" />
+                </>
+              )}
 
-            {/* Sin `defaultSize`: el lienzo se queda con lo que dejan los otros dos. */}
-            <ResizablePanel id="lienzo">
-              <Canvas
-                canvasRef={canvasRef}
-                records={records}
-                selection={selection}
-                rotation={state.rotation}
-                showGrid={showGrid}
-                snap={snap}
-                placing={placing}
-                fitToken={fitToken}
-                sheetFitToken={sheetFitToken}
-                titleLayout={titleLayout}
-                showTitleBlock={!titleBlockHidden}
-                onSelect={onSelect}
-                onDragPreview={onDragPreview}
-                onDragCommit={onDragCommit}
-                onPlace={onPlace}
-                wireStart={wireStart}
-                live={live}
-                motorDirection={motorDirection}
-                states={visualStates}
-                liveWires={liveWires}
-                reversedWires={reversedWires}
-                closedContacts={closedContacts}
-                simulating={running}
-                cornerRadius={floatingChrome ? WIRE_CORNER_RADIUS : 0}
-                phaseByWire={phaseByWire}
-                highlight={highlight}
-                locate={locate}
-                onZoom={setZoom}
-                onInsertVertex={onInsertVertex}
-                onVertexSelect={onVertexSelect}
-                onCancel={cancel}
-                onFit={() => setFitToken((t) => t + 1)}
-                onToggleGrid={() => setShowGrid((on) => !on)}
-                onToggleSnap={() => setSnap((on) => !on)}
-                onShortcuts={openShortcuts}
-                floatingChrome={floatingChrome}
-                radialDock={styleMode === 'neon'}
-              />
-            </ResizablePanel>
+              {/* Sin `defaultSize`: el lienzo se queda con lo que dejan los otros dos. */}
+              <ResizablePanel id="lienzo">
+                <Canvas
+                  canvasRef={canvasRef}
+                  records={records}
+                  selection={selection}
+                  rotation={state.rotation}
+                  showGrid={showGrid}
+                  snap={snap}
+                  placing={placing}
+                  fitToken={fitToken}
+                  sheetFitToken={sheetFitToken}
+                  titleLayout={titleLayout}
+                  showTitleBlock={!titleBlockHidden}
+                  onSelect={onSelect}
+                  onDragPreview={onDragPreview}
+                  onDragCommit={onDragCommit}
+                  onPlace={onPlace}
+                  wireStart={wireStart}
+                  live={live}
+                  motorDirection={motorDirection}
+                  states={visualStates}
+                  liveWires={liveWires}
+                  reversedWires={reversedWires}
+                  closedContacts={closedContacts}
+                  simulating={running}
+                  cornerRadius={floatingChrome ? WIRE_CORNER_RADIUS : 0}
+                  phaseByWire={phaseByWire}
+                  highlight={highlight}
+                  locate={locate}
+                  onZoom={setZoom}
+                  onInsertVertex={onInsertVertex}
+                  onVertexSelect={onVertexSelect}
+                  onCancel={cancel}
+                  onFit={() => setFitToken((t) => t + 1)}
+                  onToggleGrid={() => setShowGrid((on) => !on)}
+                  onToggleSnap={() => setSnap((on) => !on)}
+                  onShortcuts={openShortcuts}
+                  floatingChrome={floatingChrome}
+                  radialDock={styleMode === 'neon'}
+                />
+              </ResizablePanel>
 
-          </Resizable>
+            </Resizable>
+
+            <ComponentInsertionBar
+              ref={insertionBar}
+              scope={scope}
+              placing={placing}
+              onPick={paletteOnPick}
+              onFocusCanvas={focusCanvas}
+              canSearch={canSearch}
+              onDockChange={setInsertionBarDocked}
+              className="absolute z-30"
+            />
+          </div>
 
           {/* Borde del área de trabajo, en el layout: una franja debajo del
               diagrama, sin capa modal ni trampa de foco. Los dos paneles
               comparten un único host, que no existe si los dos están
-              ocultos. */}
+              ocultos. Con el Inspector abierto la franja se retira el ancho
+              del cajón: sus botones quedan fuera del drawer, no debajo. */}
           {(settings.registroSimulacion || settings.controlesFijados) && (
-            <div className="flex shrink-0 flex-col">
+            <div
+              className="flex shrink-0 flex-col"
+              style={propertiesOpen ? { marginRight: INSPECTOR_DRAWER_WIDTH } : undefined}
+            >
               {settings.registroSimulacion && (
                 <SimulationEventPanel
                   log={eventLog}
@@ -2902,17 +2931,6 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
               )}
             </div>
           )}
-
-          <ComponentInsertionBar
-            ref={insertionBar}
-            scope={scope}
-            placing={placing}
-            onPick={paletteOnPick}
-            onFocusCanvas={focusCanvas}
-            canSearch={canSearch}
-            onDockChange={setInsertionBarDocked}
-            className="absolute z-30"
-          />
         </div>
 
         <footer className="relative z-10 flex h-[26px] shrink-0 items-center gap-3.5 border-t border-border bg-card px-3 font-mono text-[11px] tabular-nums text-muted-foreground shadow-chrome-up">
