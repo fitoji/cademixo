@@ -207,6 +207,10 @@
   --tone-otro: #98a3b3;
 
   --ink: #93a7c2;
+  /* Tinta neumática estática sobre papel oscuro; independiente de la fase eléctrica. */
+  --air-blue: #6094ff;
+  --air-light: #96d0ff;
+  --air-sensor: #ff6b6b;
   --ink-soft: #6e7f95;
   --pin-fill: #0b0f15;
   --pin-stroke: #6a7f99;

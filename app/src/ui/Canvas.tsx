@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { JSX, KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react';
 import { Grid3x3Icon, KeyboardIcon, MagnetIcon, MaximizeIcon, MinusIcon, MousePointer2Icon, PlusIcon, RouteIcon } from 'lucide-react';
-import { GEOMETRY, baseBoxOf, boundsOf, boxOf, wirePoints, type CadeRecordModel, type WirePoints } from '../model/project.ts';
+import { baseBoxOf, boundsOf, boxOf, originOf, wirePoints, type CadeRecordModel, type WirePoints } from '../model/project.ts';
 import { resolveSymbol } from '../symbols/library.ts';
 import { shapesBounds } from '../symbols/draw.ts';
 import { componentHitBox } from './hit-box.ts';
@@ -1493,8 +1493,9 @@ function ComponentView({
   const { pinSize } = useSyncExternalStore(subscribeSettings, getSettings, getSettings);
   const box = boxOf(rec);
   if (!box) return null;
-  const x = rec.geometry[GEOMETRY.x] ?? 0;
-  const y = rec.geometry[GEOMETRY.y] ?? 0;
+  // `originOf` aplica el caso especial 10501 (Simu): sin él el bloque se
+  // translateaba a (0, 267) y quedaba fuera de pantalla.
+  const { x, y } = originOf(rec);
   const label = rec.designator;
   const sym = resolveSymbol(rec.code, rec.pins);
   // Protección y auxiliares térmicos: la única tinta que se atenúa al abrirse

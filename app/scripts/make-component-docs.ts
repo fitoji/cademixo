@@ -25,6 +25,7 @@ import {
   lineList,
   resolveSymbol,
   symbolList,
+  SHAPE_INKS,
   type Label,
   type Shape,
   type SymbolDef,
@@ -80,7 +81,7 @@ const escapeXml = (text: string): string =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 const pathOf = (shape: Shape): string => {
-  const stroke = shape.thin ? INK_SOFT : INK;
+  const stroke = shape.ink ? SHAPE_INKS[shape.ink] : shape.thin ? INK_SOFT : INK;
   const width = shape.thin ? '0.26' : '0.38';
   const fill = shape.fill ? `fill="${INK}"` : 'fill="none"';
   const dash = shape.dashed ? ' stroke-dasharray="0.9 0.9"' : '';

@@ -6,7 +6,7 @@ refinando los `SymbolDef` existentes en `app/src/symbols/library.ts` contra la c
 NO se integra el prototipo `docs/cadesimu-svg/src/CadeSymbol.tsx` como ruta paralela.
 
 **Branch:** `cadesimu-fidelity` · **Delivery:** single branch, commits por tarea (ask-on-risk)
-**Runner:** `pnpm --filter electro-simulador test` (node:test)
+**Runner:** `pnpm --filter cademixo test` (node:test)
 
 ## Specs
 

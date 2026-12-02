@@ -106,18 +106,57 @@ que no aparecía en el lienzo ni entraba en la red. Ya corregido (commit
 Sigue sin energizarse: el solver no modela el rol del bloque Simu (en CADe es un
 actuador de doble efecto con entradas/salidas de simulación, no una fuente).
 
-## 4. Pendiente inmediato
+## 4. Bloque `Simu` fuera de pantalla (corregido 2026-12-02)
+
+Con el símbolo y el `classify` arreglados, el bloque seguía sin verse: en el
+DOM su grupo tenía `transform="translate(0 267)"` y una hitbox de 1294×1040 px
+en `x=-38`, con el glifo cayendo en `y=959` (fuera del viewport).
+
+**Causa raíz**: `Canvas.tsx` leía `rec.geometry[GEOMETRY.x]` / `[GEOMETRY.y]`
+(índices 8/9) directo, sin el caso especial `10501` que `declaredBoxOf` sí
+aplica. Para este registro x/y viven en `geometry[9..10]`: con índices 8/9
+leía `[1, 54]` en vez de `[267, 54]`.
+
+**Fix**: helper `originOf(rec)` en `project.ts` (único lugar con el caso
+10501), usado por `declaredBoxOf` y por `Canvas.tsx` para el `translate` del
+grupo. Verificado en el navegador: `translate(267 54)` y el bloque visible en
+la esquina superior derecha, igual que en CADe. Test de regresión nuevo en
+`project.test.ts` (64/64; `cade.test.ts` 91/91).
+
+## 5. Diferencias visuales CADe vs cadeMixo (pendientes)
+
+Con `cej-fresh.png` (CADe) y `cej-app-fit2.png` (cadeMixo) a la misma escala
+de encuadre:
+
+| # | Elemento | CADe_SIMU | cadeMixo |
+| --- | --- | --- | --- |
+| 1 | Bloque `Simu` | Ensamble neumático completo: cilindro de doble efecto, sensor `-S3`, dos válvulas de unidireccional `10%`, válvula 5/2 con `EV1`/`EV2` y suministro | Sólo la caja rotulada `Simu` (los bornes del registro, sin el dibujo interno) |
+| 2 | Motor `-M1` | Foto/render azul de motor trifásico | Círculo genérico con `3~` |
+| 3 | Estados en simulación | Contactos y bornes activos en rojo (p. ej. `-S3` con `13/14` rojos) y etiquetas `L1/L2/L3`/`PE`/`L`/`N` en color | Sin color de estado en esas etiquetas (la app pinta estados por `data-state`, distinto criterio) |
+| 4 | Fondo / paleta | Fondo blanco con grilla de puntos, marco A–H / 1–3 | Tema oscuro con grilla propia (opción de la app) |
+| 5 | Sección neumática | Presente a la derecha, debajo del bloque `Simu` | Ausente (ver #1: es parte del dibujo del 10501) |
+| 6 | Cables | Tinta negra fina | `var(--wire)` ámbar/verde según tipo (diseño propio de la app) |
+
+Los ítems 2, 4 y 6 son diferencias de estilo aceptadas (fotografía vs
+símbolo, tema oscuro, codificación de tipos de cable). Los ítems 1, 3 y 5 son
+brechas de fidelidad reales: el símbolo `simuBlock` de `library.ts` dibuja
+sólo la caja, mientras CADe renderiza el ensamble neumático completo dentro
+del bloque. Pendiente de calibrar contra la captura (`cej-z-neumatica.png`).
+
+## 6. Pendiente inmediato
 
 Seguir con la simulación: trazar la red de mando desde la barra de alimentación
 hasta las bobinas, identificar qué salto falta y decidir si se corrige en la
 geometría de símbolos, en la construcción de red o en el rol del bloque `Simu`.
 No tocar el solver sin esa evidencia.
 
-## 5. Estado
+## 7. Estado
 
 | Ítem | Estado |
 | --- | --- |
 | Componentes perdidos por ids repetidos | Corregido y verificado |
-| Bloque `Simu` invisible | Corregido y verificado en el navegador |
+| Bloque `Simu` invisible | Corregido (fix `originOf`, 2026-12-02) y verificado en el navegador |
+| Dibujo interno del bloque `Simu` (neumática) | Abierta: falta calibrar `simuBlock` |
+| Diferencias de estilo (motor, tema, cables) | Aceptadas |
 | Rotación visual de 8012/8013 | Observada por el usuario; pendiente de medir contra CADe |
 | Simulación (nada se energiza en cadeMixo) | Abierta |

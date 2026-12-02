@@ -14,6 +14,7 @@ import {
   wirePoints,
   boxOf,
   modelOfRecord,
+  originOf,
   GEOMETRY,
 } from '../src/model/project.ts';
 
@@ -154,6 +155,17 @@ test('layout extendido: el registro 10501 expone su geometría', () => {
   assert.equal(rec.geometry[0], 1);
   assert.ok(rec.pins.includes('-S3'));
   assert.ok(rec.pins.includes('-S4'));
+});
+
+test('originOf: el 10501 lee x/y un slot después (regresión del translate (0 267))', () => {
+  const project = load('inversion-giro-cej.cade');
+  const rec = project.records.find((r) => r.code === 10501)!;
+  // geometry[8..9] = [1, 54] (layout normal) pero el archivo guarda x/y en [9..10].
+  assert.deepEqual(originOf(rec), { x: 267, y: 54 });
+  // Un componente normal sigue en geometry[8..9].
+  const otro = project.records.find((r) => r.code === 8000)!;
+  assert.equal(originOf(otro).x, otro.geometry[GEOMETRY.x]);
+  assert.equal(originOf(otro).y, otro.geometry[GEOMETRY.y]);
 });
 
 test('layout extendido: componente 10500 con 11 textos y 24 números', () => {

@@ -1,20 +1,20 @@
 {
-  "name": "electro-simulador-workspace",
+  "name": "cademixo-workspace",
   "private": true,
   "packageManager": "pnpm@12.15.0",
   "scripts": {
-    "dev": "pnpm --filter electro-simulador dev",
-    "build": "pnpm --filter electro-simulador build",
-    "preview": "pnpm --filter electro-simulador preview",
-    "test": "pnpm --filter electro-simulador test",
-  "bench": "pnpm --filter electro-simulador bench",
-  "bench:query": "pnpm --filter electro-simulador bench:query",
-  "trace": "pnpm --filter electro-simulador trace",
-  "test:e2e": "pnpm --filter electro-simulador test:e2e",
-    "report": "pnpm --filter electro-simulador report",
-    "spike": "pnpm --filter electro-simulador spike",
-    "catalog": "pnpm --filter electro-simulador catalog",
-    "componentes": "pnpm --filter electro-simulador componentes",
-    "bump": "pnpm --filter electro-simulador bump"
+    "dev": "pnpm --filter cademixo dev",
+    "build": "pnpm --filter cademixo build",
+    "preview": "pnpm --filter cademixo preview",
+    "test": "pnpm --filter cademixo test",
+  "bench": "pnpm --filter cademixo bench",
+  "bench:query": "pnpm --filter cademixo bench:query",
+  "trace": "pnpm --filter cademixo trace",
+  "test:e2e": "pnpm --filter cademixo test:e2e",
+    "report": "pnpm --filter cademixo report",
+    "spike": "pnpm --filter cademixo spike",
+    "catalog": "pnpm --filter cademixo catalog",
+    "componentes": "pnpm --filter cademixo componentes",
+    "bump": "pnpm --filter cademixo bump"
   }
 }
