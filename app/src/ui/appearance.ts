@@ -81,12 +81,14 @@ export function wireWidthForStyle(style: StyleMode): 'fino' | 'normal' | 'grueso
 }
 
 /**
- * Clara entra con el lienzo limpio: al cargar ese estilo la grilla se apaga.
- * Los otros tres estilos no la tocan, así que el interruptor manual del menú
- * y del dock manda siempre que no se esté entrando a Clara.
+ * Grilla natural de cada estilo: el lienzo del clásico, moderno y Neon es
+ * cuadriculado; Clara entra con la grilla apagada porque su superficie es papel
+ * limpio. Mismo contrato que la paleta y el grosor de cable: se aplica al
+ * entrar y al cambiar de estilo, y el interruptor manual manda hasta el próximo
+ * cambio de estilo.
  */
-export function claraApagaGrilla(style: StyleMode): boolean {
-  return style === 'clara';
+export function gridForStyle(style: StyleMode): boolean {
+  return style !== 'clara';
 }
 
 /**
