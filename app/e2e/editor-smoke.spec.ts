@@ -652,24 +652,70 @@ test('el inspector recuerda qué secciones plegaste', async ({ page }) => {
   const target = await findDraggableComponent(page);
   await page.mouse.click(target.x, target.y);
 
+  const sheet = page.locator('[data-slot="drawer-content"]');
   const bornes = page.locator('details').filter({ hasText: 'Bornes' });
   await expect(bornes).toHaveAttribute('open', '');
+
+  // Camino de siempre: plegar y cerrar el Drawer a mano. Al volver a
+  // seleccionar el aparato la sección sigue plegada.
   await bornes.locator('summary').click();
   await expect(bornes).not.toHaveAttribute('open', '');
+  await sheet.getByRole('button', { name: 'Cerrar' }).click();
+  await expect(sheet).toHaveCount(0);
 
-  // Cambiar de estilo desmonta el inspector entero; al volver, la sección sigue
-  // plegada, que es lo que el usuario pidió al plegarla.
-  await page.getByLabel('Tema visual').selectOption('clasico');
-  await page.getByLabel('Tema visual').selectOption('moderno');
-
-  // El cambio de estilo mueve la paleta y con ella el lienzo, así que el punto
-  // del primer clic ya no sirve: se vuelve a buscar el componente.
+  // Cerrar el Drawer retira su margen y con él se mueve el lienzo, así que el
+  // punto del primer clic ya no sirve: se vuelve a buscar el componente. Cerrar
+  // no cambia la selección, así que el Drawer vuelve al volver a seleccionar.
   const target2 = await findDraggableComponent(page);
+  await page.keyboard.down('Shift');
   await page.mouse.click(target2.x, target2.y);
-
+  await page.keyboard.up('Shift');
+  await page.mouse.click(target2.x, target2.y);
+  await expect(sheet).toBeVisible();
   const again = page.locator('details').filter({ hasText: 'Bornes' });
   await expect(again).toHaveCount(1);
   await expect(again).not.toHaveAttribute('open', '');
+
+  // El caso que se perdía: plegar y cambiar de estilo en el mismo cuadro. El
+  // `toggle` del `<details>` lo emite el navegador de forma asíncrona, y el
+  // estilo clásico desmonta la sección plegable antes de que llegue: al volver
+  // al moderno la sección se remonta con el estado recordado, así que si el
+  // plegado no se guarda en el clic, se pierde.
+  await again.locator('summary').click();
+  await expect(again).toHaveAttribute('open', '');
+  const sameFrame = await page.evaluate(() => {
+    const findBornes = () =>
+      [...document.querySelectorAll('details')].find((node) => node.textContent?.includes('Bornes'));
+    const details = findBornes();
+    const summary = details?.querySelector('summary');
+    const theme = document.querySelector<HTMLSelectElement>('#ui-theme');
+    if (!details || !summary || !theme) throw new Error('faltan la sección plegable o el tema');
+    const setStyle = (value: string) => {
+      // `selectedIndex` cambia el valor sin pasar por el setter que React vigila
+      // para descartar los `change` repetidos, así que el evento sintético
+      // cuenta como un cambio real del usuario.
+      theme.selectedIndex = [...theme.options].findIndex((option) => option.value === value);
+      theme.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    // Todo en un solo cuadro, sin darle al navegador la oportunidad de emitir
+    // el `toggle` pendiente entre medio: plegar, irse al clásico (que desmonta
+    // la sección) y volver al moderno (que la remonta desde el estado
+    // recordado).
+    summary.click();
+    setStyle('clasico');
+    const unmounted = !details.isConnected;
+    setStyle('moderno');
+    return { unmounted, open: findBornes()?.open ?? null };
+  });
+  // El clásico no pliega secciones: la recién plegada se desmontó de verdad
+  // antes de que el navegador emitiera su `toggle`.
+  expect(sameFrame.unmounted).toBe(true);
+  // Y al volver al moderno sigue plegada, que es lo que el usuario pidió.
+  expect(sameFrame.open).toBe(false);
+
+  const remounted = page.locator('details').filter({ hasText: 'Bornes' });
+  await expect(remounted).toHaveCount(1);
+  await expect(remounted).not.toHaveAttribute('open', '');
 });
 
 test('Propiedades es un Drawer lateral: se abre al seleccionar y al pulsar avisos', async ({ page }) => {

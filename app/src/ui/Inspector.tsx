@@ -357,7 +357,24 @@ function Section({
       onToggle={(event) => setSectionOpen(id, event.currentTarget.open)}
       className="group/section -mx-1"
     >
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-md px-1 py-1 text-[10px] font-semibold tracking-[0.7px] text-muted-foreground uppercase transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+      <summary
+        onClick={(event) => {
+          /*
+           * El plegado se guarda acá, en el gesto del usuario, y no en el
+           * `toggle` del `<details>`: ese evento lo emite el navegador de forma
+           * asíncrona y cualquier cosa que desmonte la sección antes (cambiar
+           * de estilo, cambiar la selección) se lo come, perdiendo la elección
+           * sin que nadie la haya guardado. Se cancela el plegado nativo y lo
+           * aplica React desde el estado, que queda persistido en este mismo
+           * cuadro; el `<details>`/`<summary>` sigue siendo el nativo, con su
+           * teclado y su foco, y el `onToggle` se conserva como red para
+           * cualquier plegado que no venga de un clic.
+           */
+          event.preventDefault();
+          setSectionOpen(id, !expanded);
+        }}
+        className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-md px-1 py-1 text-[10px] font-semibold tracking-[0.7px] text-muted-foreground uppercase transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none [&::-webkit-details-marker]:hidden"
+      >
         {title}
         <ChevronRightIcon className="size-3 shrink-0 transition-transform group-open/section:rotate-90" />
       </summary>
