@@ -8,6 +8,7 @@ import { strict as assert } from 'node:assert';
 import {
   MODE_KEY,
   STYLE_KEY,
+  gridForStyle,
   panelesForStyle,
   wireWidthForStyle,
   parseMode,
@@ -81,6 +82,13 @@ test('Neon se recupera del almacenamiento sin cambiar el modo guardado', (t) => 
   persistStyle('neon');
   assert.equal(readStyle(), 'neon');
   assert.equal(readMode(), 'light');
+});
+
+test('cada estilo entra con su grilla: sólo Clara la trae apagada', () => {
+  assert.equal(gridForStyle('clara'), false);
+  assert.equal(gridForStyle('clasico'), true);
+  assert.equal(gridForStyle('moderno'), true);
+  assert.equal(gridForStyle('neon'), true);
 });
 
 test('cada estilo carga la paleta en su orientación natural', () => {

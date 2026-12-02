@@ -15,6 +15,7 @@ import {
   MonitorIcon,
   MoonIcon,
   PaletteIcon,
+  PanelsTopLeftIcon,
   PlayIcon,
   SquareIcon,
   FlipHorizontal2Icon,
@@ -74,7 +75,7 @@ import { buildNetwork, validate } from '../editor/network.ts';
 import type { Network } from '../editor/network.ts';
 import { parseTitleBlock } from '../model/title-block.ts';
 import { DEFAULT_VISIBLE_ROWS, titleBlockLayout } from '../model/title-block-layout.ts';
-import { apparatusKey, boundsOf, roundTrips } from '../model/project.ts';
+import { apparatusKey, boundsOf, roundTrips, type CadeRecordModel } from '../model/project.ts';
 import type { OrientationAction } from '../model/orientation.ts';
 import {
   SIMULATION_TICK_MS,
@@ -116,6 +117,27 @@ import {
 } from './save-coordinator.ts';
 import { isApplePlatform, isTypingTarget, ownsSpaceKey, useShortcut, useShortcutHint } from './shortcuts.ts';
 import { getBindings, keyEventToKeys, subscribeBindings } from './shortcut-bindings.ts';
+import { SimulationEventPanel } from './SimulationEventPanel.tsx';
+import { VirtualControlsPanel } from './VirtualControlsPanel.tsx';
+import {
+  PIN_REJECTION_TEXT,
+  controlStateText,
+  pinOf,
+  pinRejection,
+  pinnedLabel,
+  resolvePinned,
+  sameControl,
+  type PinnedControl,
+  type PinnedControlItem,
+} from './pinned-controls.ts';
+import {
+  beginLog,
+  emptyLog,
+  endLog,
+  observeSample,
+  type SimulationEventLog,
+  type SimulationEventTarget,
+} from './simulation-events.ts';
 import { JUNCTION_TEMPLATE, WIRE_TEMPLATES } from '../symbols/templates.ts';
 import { templateForPlacement } from '../symbols/place.ts';
 import { blankDocument } from '../format/blank.ts';
@@ -205,6 +227,7 @@ import { resolveSymbol } from '../symbols/library.ts';
 import { getSettings, setSettings, subscribeSettings, wireStroke } from './settings.ts';
 import {
   applyAppearance,
+  gridForStyle,
   panelesForStyle,
   parseStyle,
   persistMode,
@@ -231,6 +254,14 @@ import { cn } from '@/lib/utils';
  */
 const LAYOUT_AUTOSAVE_ID = 'paneles';
 const LAYOUT_STORAGE = layoutStorage();
+
+/**
+ * Ancho del drawer de Propiedades: el mismo `w-[288px] max-w-[88vw]` de
+ * `src/components/ui/sheet.tsx`, escrito una sola vez acá. Mientras el
+ * Inspector está abierto, la franja del borde se retira exactamente ese ancho
+ * para que sus botones no queden debajo del cajón.
+ */
+const INSPECTOR_DRAWER_WIDTH = 'min(288px, 88vw)';
 
 /**
  * Estado de una protección: `'closed'` conduce, `'open'` corta. Sin acción del
@@ -291,7 +322,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   const [activeSheet, setActiveSheet] = useState(0);
   const [placing, setPlacing] = useState<number | null>(null);
   const [preview, setPreview] = useState<DragOp | null>(null);
-  const [showGrid, setShowGrid] = useState(true);
+  const [showGrid, setShowGrid] = useState(() => gridForStyle(readStyle()));
   const [snap, setSnap] = useState(true);
   const [fitToken, setFitToken] = useState(0);
   const [sheetFitToken, setSheetFitToken] = useState(0);
@@ -346,6 +377,27 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
   const [running, setRunning] = useState(false);
+  /**
+   * Registro de simulación: lo observa la App, no el panel. `eventLogHash`
+   * guarda la revisión del dibujo que el registro describe; si el documento
+   * cambia, el texto queda legible pero sus acciones dejan de ofrecerse.
+   */
+  const [eventLog, setEventLog] = useState<SimulationEventLog>(emptyLog);
+  const [eventLogHash, setEventLogHash] = useState<string | null>(null);
+  /** Token del documento abierto: un callback en vuelo no escribe en otro registro. */
+  const eventLogToken = useRef(0);
+  /** Aparatos señalados con «Ir» desde el registro: marca neutra, no selección. */
+  const [locate, setLocate] = useState<{ ids: number[] } | null>(null);
+  /**
+   * Controles fijados: mandos del borde para no volver a buscarlos en el
+   * esquema. Viven en la App —nunca en el archivo ni en el almacenamiento— para
+   * este documento abierto y **esta revisión** del dibujo: `revision` guarda el
+   * texto comprometido al fijar y una sola edición la invalida (efecto abajo).
+   */
+  const [pinnedBoard, setPinnedBoard] = useState<{ revision: string | null; items: PinnedControl[] }>({
+    revision: null,
+    items: [],
+  });
   /** Fallo eléctrico detectado en el paso actual: abre el diálogo y para la simulación. */
   const [faultDialog, setFaultDialog] = useState<SimulationFault | null>(null);
   /**
@@ -505,12 +557,14 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   // clásico imita el plano de obra de CADe_SIMU (paleta arriba, cable fino),
   // moderno usa la columna lateral con trazo legible y Neon dibuja grueso. Se
   // aplica al entrar y al cambiar de estilo; el ajuste manual de Configuración
-  // manda hasta el próximo cambio de estilo.
+  // manda hasta el próximo cambio de estilo. La grilla sigue la misma regla:
+  // clásico, moderno y Neon entran con grilla, Clara entra sin ella.
   useEffect(() => {
     setSettings({
       paneles: panelesForStyle(styleMode),
       wireWidth: wireWidthForStyle(styleMode),
     });
+    setShowGrid(gridForStyle(styleMode));
   }, [styleMode]);
 
   /**
@@ -561,6 +615,25 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
       handle: FileSystemFileHandle | null = null,
       options: { bindings?: Record<string, string>; mode?: 'cade' | 'mixo' } = {},
     ) => {
+      // Reemplazo de documento: la corrida viva pertenece al dibujo anterior.
+      // Se detiene y se invalida igual que un paro, y el registro arranca vacío:
+      // un arranque o un paso en vuelo no puede publicar estado de otro dibujo.
+      session.stop();
+      eventLogToken.current += 1;
+      setRunning(false);
+      setStartPending(false);
+      setSnapshot(null);
+      setAccepted(null);
+      setFaultDialog(null);
+      clearPulses();
+      setPressedRecords([]);
+      setProtectionStates({});
+      setTrippedProtections([]);
+      setChangeovers({});
+      lastEnergized.current = new Set();
+      setEventLog(emptyLog());
+      setEventLogHash(null);
+      setLocate(null);
       const mode = options.mode ?? 'cade';
       const hash = drawingHash(text);
       setState(createEditor(text));
@@ -581,7 +654,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
       setPreview(null);
       setFitToken((t) => t + 1);
     },
-    [],
+    [session, clearPulses],
   );
 
   /**
@@ -1186,6 +1259,37 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   }, [snapshot, pressedRecords]);
 
   /**
+   * Filas del panel de controles fijados: cada fijado resuelto contra los
+   * registros comprometidos de ESTE dibujo. La guardia se repite al accionar,
+   * así que una fila que perdió su aparato o su elegibilidad lo dice con
+   * palabras en vez de ofrecer un botón que no hace nada.
+   */
+  const pinnedItems = useMemo<PinnedControlItem[]>(() => {
+    if (!project || !state) return [];
+    const records = project.records;
+    const accionados = new Set(pressedRecords);
+    return pinnedBoard.items.map((pin) => {
+      const resolved = resolvePinned(records, pin);
+      if (!resolved.ok) {
+        return {
+          pin,
+          label: `Registro ${pin.recordId}`,
+          state: '',
+          usable: false,
+          reason: PIN_REJECTION_TEXT[resolved.reason],
+        };
+      }
+      return {
+        pin,
+        label: pinnedLabel(records, resolved.record),
+        state: controlStateText(resolved.record, { running, pressed: accionados, positions }),
+        usable: running && pinnedBoard.revision === state.text,
+        reason: null,
+      };
+    });
+  }, [project, state, pinnedBoard, pressedRecords, running, positions]);
+
+  /**
    * Un paso de simulación: el estado del solver más los temporizadores que ya
    * cumplieron el retardo. Ese segundo dato vivía en un ref que se escribía en
    * pleno render y sólo lo leía `visualStates`; ahora viaja con el paso, así el
@@ -1296,6 +1400,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
         // sola; el próximo arranque explícito vuelve a cargar antes de simular.
         setRunning(false);
         setStartPending(false);
+        setEventLog((log) => endLog(log, 'transporte', performance.now()));
       }
     };
     void run();
@@ -1332,6 +1437,50 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   }, [step, trippedProtections]);
 
   /**
+   * Resuelve el id de un aparato a su rótulo verificado. Sin registro de
+   * componente no hay destino: la fila del registro queda informativa.
+   */
+  const eventTarget = useCallback(
+    (id: string): SimulationEventTarget | null => {
+      const recordId = Number(id);
+      if (!project || !Number.isInteger(recordId)) return null;
+      const rec = project.records.find(
+        (candidate) => candidate.id === recordId && candidate.kind === 'component',
+      );
+      if (!rec) return null;
+      return {
+        recordId: rec.id,
+        designator: rec.designator,
+        sheet: rec.sheet,
+        label: rec.designator === '' ? `Componente ${rec.id}` : rec.designator,
+      };
+    },
+    [project],
+  );
+
+  /**
+   * Registro de simulación: observa el paso **ya aceptado** y las protecciones
+   * disparadas, sin volver a llamar al solver ni leer el DOM. Sólo anota
+   * cambios de la muestra: un frame repetido no inventa flancos.
+   */
+  useEffect(() => {
+    if (!step) return;
+    const now = performance.now();
+    setEventLog((log) =>
+      observeSample(
+        log,
+        {
+          energized: step.state.energized,
+          tripped: trippedProtections.map(String),
+          fault: step.fault ? { detail: 'Falla eléctrica detectada' } : null,
+        },
+        now,
+        eventTarget,
+      ),
+    );
+  }, [step, trippedProtections, eventTarget]);
+
+  /**
    * Un corte detectado es un flanco: CADe para la simulación y muestra el error.
    * Se hace en efecto, no durante el render, y se limpia el estado transitorio
    * igual que en el botón de parada para que no sobreviva un pulso agendado.
@@ -1346,6 +1495,10 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     setTrippedProtections([]);
     setChangeovers({});
     lastEnergized.current = new Set();
+    // El registro cierra con su propio motivo. La fila de la falla se escribió
+    // antes, en el observador; `endLog` es idempotente, así que un segundo
+    // cierre no reescribe el motivo real.
+    setEventLog((log) => endLog(log, 'falla', performance.now()));
     setFaultDialog(fault);
     // El mismo corte entra al sistema de avisos: queda en la lista y el lienzo
     // marca el punto detectado, aunque el diálogo se cierre.
@@ -1362,7 +1515,52 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   useEffect(() => {
     setLastFault(null);
     setHighlight(null);
+    // La marca de «Ir» señala un punto de la revisión anterior.
+    setLocate(null);
   }, [state?.text]);
+
+  /**
+   * Un cambio comprometido del dibujo invalida los controles fijados: editar,
+   * deshacer, rehacer, abrir y reemplazar el documento cambian `state.text`.
+   * La comparación es por el texto (no por el `EditorState`, el preview de
+   * arrastre ni el nombre del archivo): mover la selección o la paleta no
+   * vacía nada, y en cambio un id reusado o un designador repetido sí. La lista
+   * no se rearma sola al deshacer: se vuelve a fijar a mano.
+   */
+  useEffect(() => {
+    setPinnedBoard((prev) =>
+      prev.items.length === 0 || prev.revision === state?.text ? prev : { revision: null, items: [] },
+    );
+  }, [state?.text]);
+
+  /**
+   * «Ir» de una vista de sólo lectura: abre la hoja del aparato con el encuadre
+   * existente y lo señala con una marca neutra. No selecciona ni acciona el
+   * aparato —no es un clic en el símbolo— y no edita el dibujo.
+   */
+  const irARegistro = useCallback(
+    (recordId: number, sheet: number): void => {
+      if (!project) return;
+      const sheets = project.sheets.length;
+      if (sheets === 0) return;
+      setActiveSheet(Math.max(0, Math.min(sheets - 1, sheet)));
+      setSheetFitToken((t) => t + 1);
+      setLocate({ ids: [recordId] });
+    },
+    [project],
+  );
+
+  /** «Ir» del registro de simulación: el mismo traslado, con el destino tipado. */
+  const irAEvento = useCallback(
+    (target: SimulationEventTarget): void => irARegistro(target.recordId, target.sheet),
+    [irARegistro],
+  );
+
+  /** Cambiar de hoja a mano descarta la marca de «Ir» de la hoja anterior. */
+  const cambiarHoja = useCallback((index: number): void => {
+    setLocate(null);
+    setActiveSheet(index);
+  }, []);
 
   /**
    * Aviso de arranque: usa el MISMO resultado que el badge (este `step`), no un
@@ -1525,6 +1723,9 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     }
     if (startingRef.current) return;
     startingRef.current = true;
+    // Token del documento al arrancar: si el dibujo se reemplaza mientras el
+    // motor responde, este arranque no abre un registro del documento ajeno.
+    const token = eventLogToken.current;
     try {
       setFaultDialog(null);
       // Un nuevo arranque invalida el corte anterior y su marca en el lienzo.
@@ -1542,6 +1743,11 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
         setStartPending(false);
         return;
       }
+      if (eventLogToken.current !== token) {
+        setRunning(false);
+        setStartPending(false);
+        return;
+      }
       if (!outcome.ok) {
         // Sin revisión cargada aceptada (fallo de build o transporte): no se
         // puede afirmar “sin alimentación” desde un pendiente o un fallo del motor.
@@ -1555,6 +1761,10 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
       setSnapshot(outcome.snapshot);
       setAccepted(null);
       setRunning(true);
+      // Registro nuevo sólo en el arranque aceptado: un intento fallido o viejo
+      // no borra el registro anterior, que sigue disponible para inspección.
+      setEventLog(beginLog(performance.now(), { energized: [], tripped: [], fault: null }));
+      setEventLogHash(state ? drawingHash(state.text) : null);
       cue('simulación inicia');
       // El aviso lo da el efecto, con el primer paso aceptado por la sesión: el
       // mismo resultado que muestra el badge del pie.
@@ -1572,6 +1782,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
       // El paro invalida la corrida activa de la sesión: una respuesta tardía
       // no puede reactivar una simulación detenida.
       session.stop();
+      setEventLog((log) => endLog(log, 'detenido', performance.now()));
       setRunning(false);
       cue('simulación detiene');
       setStartPending(false);
@@ -1604,6 +1815,23 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     const designator = apparatusKey(rec);
     return { designator, keys: componentShortcuts.bindings[designator] ?? null };
   }, [selectedRecords, componentShortcuts]);
+
+  /**
+   * Control fijable de la selección: un único componente que se accione solo y
+   * que la guardia acepte. Un cable, una protección, el auxiliar de una
+   * protección o una multi-selección no ofrecen la acción.
+   */
+  const pinSelection = useMemo(() => {
+    if (!project || selectedRecords.length !== 1) return null;
+    const rec = selectedRecords[0]!;
+    if (pinRejection(project.records, rec) !== null) return null;
+    const pin = pinOf(rec);
+    return {
+      record: rec,
+      label: pinnedLabel(project.records, rec),
+      pinned: pinnedBoard.items.some((item) => sameControl(item, pin)),
+    };
+  }, [project, selectedRecords, pinnedBoard.items]);
 
   const assignComponentShortcut = useCallback(
     (keys: string | null): void => {
@@ -1707,6 +1935,55 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     },
     [state, protectionStates, strikeMomentary],
   );
+
+  /**
+   * Fijar o soltar el control seleccionado. **No** acciona: fijar es armar el
+   * panel del borde, y la vida de ese fijado es la revisión actual del dibujo.
+   */
+  const togglePinnedControl = useCallback(
+    (rec: CadeRecordModel): void => {
+      if (!state) return;
+      const records = projectOf(state).records;
+      if (pinRejection(records, rec) !== null) return;
+      const text = state.text;
+      const pin = pinOf(rec);
+      setPinnedBoard((prev) => {
+        const exists = prev.items.some((item) => sameControl(item, pin));
+        return {
+          revision: text,
+          items: exists
+            ? prev.items.filter((item) => !sameControl(item, pin))
+            : [...prev.items, pin],
+        };
+      });
+    },
+    [state],
+  );
+
+  /**
+   * Accionar un control fijado: la misma puerta que el clic en el lienzo y el
+   * atajo del componente (`activateRecord`), una sola vez. Antes se verifica
+   * que sea el mismo documento y la misma revisión, que la corrida esté viva y
+   * que el fijado siga resolviendo a un único registro elegible.
+   */
+  const usePinnedControl = useCallback(
+    (pin: PinnedControl): void => {
+      if (!state || !running) return;
+      if (pinnedBoard.revision !== state.text) return;
+      const resolved = resolvePinned(projectOf(state).records, pin);
+      if (!resolved.ok) return;
+      activateRecord(resolved.record.id);
+    },
+    [state, running, pinnedBoard.revision, activateRecord],
+  );
+
+  /** Soltar un control del panel: no toca la corrida ni el dibujo. */
+  const unpinControl = useCallback((pin: PinnedControl): void => {
+    setPinnedBoard((prev) => ({
+      ...prev,
+      items: prev.items.filter((item) => !sameControl(item, pin)),
+    }));
+  }, []);
 
   // Atajos por componente: sólo con la simulación activa, y reutilizando
   // `activateRecord` para que pulsador, conmutador y protección se comporten
@@ -2000,6 +2277,14 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     );
   }
 
+  // «Ir» sólo tiene sentido sobre el dibujo que el registro describe: al editar,
+  // el texto queda legible pero la acción se retira. Cualquier reemplazo de
+  // documento reinicia el registro y el token en el mismo commit.
+  const puedeUbicar =
+    settings.registroSimulacion &&
+    eventLog.events.length > 0 &&
+    eventLogHash !== null &&
+    eventLogHash === drawingHash(state.text);
   const componentCount = project.records.filter((r) => r.kind === 'component').length;
   const wireCount = project.records.filter((r) => r.kind === 'connection').length;
 
@@ -2009,7 +2294,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
       onPick={paletteOnPick}
       sheets={project.sheets}
       activeSheet={activeSheet}
-      onSheet={setActiveSheet}
+      onSheet={cambiarHoja}
     />
   );
 
@@ -2253,6 +2538,41 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
                     <Table2Icon />
                     Tabla de conexiones
                   </MenubarItem>
+                  <MenubarSub>
+                    <MenubarSubTrigger>
+                      <PanelsTopLeftIcon />
+                      Paneles
+                    </MenubarSubTrigger>
+                    <MenubarSubContent>
+                      <MenubarCheckboxItem
+                        checked={settings.registroSimulacion}
+                        onCheckedChange={(checked) => setSettings({ registroSimulacion: checked === true })}
+                      >
+                        Registro de simulación
+                      </MenubarCheckboxItem>
+                      <MenubarCheckboxItem
+                        checked={settings.controlesFijados}
+                        onCheckedChange={(checked) => setSettings({ controlesFijados: checked === true })}
+                      >
+                        Controles fijados
+                      </MenubarCheckboxItem>
+                      {/* La sección vive dentro del Inspector: marcarla lo abre
+                          en su vista de siempre. Cerrar el Inspector no la
+                          apaga, y ocultarla no cierra el Inspector. */}
+                      <MenubarCheckboxItem
+                        checked={settings.conexionesInspector}
+                        onCheckedChange={(checked) => {
+                          const visible = checked === true;
+                          setSettings({ conexionesInspector: visible });
+                          if (!visible) return;
+                          setSheetView('propiedades');
+                          setPropertiesOpen(true);
+                        }}
+                      >
+                        Conexiones en el Inspector
+                      </MenubarCheckboxItem>
+                    </MenubarSubContent>
+                  </MenubarSub>
                 </MenubarGroup>
                 <MenubarSeparator />
                 <MenubarGroup>
@@ -2496,81 +2816,121 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
           </Button>
         </header>
 
-        <div className={cn('relative flex min-h-0 flex-1 flex-col', insertionBarDocked && 'pb-9')}>
+        <div className="relative flex min-h-0 flex-1 flex-col">
           {/* La paleta va arriba en horizontal y a la izquierda del lienzo en
               vertical: es la misma pieza, cambia sólo dónde se monta. */}
           {settings.paneles === 'horizontal' && palette}
-          <Resizable
-            orientation="horizontal"
-            autoSaveId={LAYOUT_AUTOSAVE_ID}
-            storage={LAYOUT_STORAGE}
-            className="min-h-0 flex-1"
-          >
-            {/* En vertical la paleta es un panel más; en horizontal la barra de
-                arriba conserva su alto y el grupo empieza en la fila del lienzo. */}
-            {settings.paneles === 'vertical' && (
-              <>
-                <ResizablePanel id="paleta" defaultSize="232px" minSize="160px" maxSize="420px">
-                  {palette}
-                </ResizablePanel>
-                <ResizableHandle aria-label="Redimensionar paleta" />
-              </>
-            )}
+          {/* El bloque del diagrama es el contenedor de la barra flotante: su
+              «abajo» es el borde del lienzo, así la barra nunca se dibuja sobre
+              la franja del borde que va después. La barra acoplada reserva su
+              alto acá adentro. */}
+          <div className={cn('relative flex min-h-0 flex-1 flex-col', insertionBarDocked && 'pb-9')}>
+            <Resizable
+              orientation="horizontal"
+              autoSaveId={LAYOUT_AUTOSAVE_ID}
+              storage={LAYOUT_STORAGE}
+              className="min-h-0 flex-1"
+            >
+              {/* En vertical la paleta es un panel más; en horizontal la barra de
+                  arriba conserva su alto y el grupo empieza en la fila del lienzo. */}
+              {settings.paneles === 'vertical' && (
+                <>
+                  <ResizablePanel id="paleta" defaultSize="232px" minSize="160px" maxSize="420px">
+                    {palette}
+                  </ResizablePanel>
+                  <ResizableHandle aria-label="Redimensionar paleta" />
+                </>
+              )}
 
-            {/* Sin `defaultSize`: el lienzo se queda con lo que dejan los otros dos. */}
-            <ResizablePanel id="lienzo">
-              <Canvas
-                canvasRef={canvasRef}
-                records={records}
-                selection={selection}
-                rotation={state.rotation}
-                showGrid={showGrid}
-                snap={snap}
-                placing={placing}
-                fitToken={fitToken}
-                sheetFitToken={sheetFitToken}
-                titleLayout={titleLayout}
-                showTitleBlock={!titleBlockHidden}
-                onSelect={onSelect}
-                onDragPreview={onDragPreview}
-                onDragCommit={onDragCommit}
-                onPlace={onPlace}
-                wireStart={wireStart}
-                live={live}
-                motorDirection={motorDirection}
-                states={visualStates}
-                liveWires={liveWires}
-                reversedWires={reversedWires}
-                closedContacts={closedContacts}
-                simulating={running}
-                cornerRadius={floatingChrome ? WIRE_CORNER_RADIUS : 0}
-                phaseByWire={phaseByWire}
-                highlight={highlight}
-                onZoom={setZoom}
-                onInsertVertex={onInsertVertex}
-                onVertexSelect={onVertexSelect}
-                onCancel={cancel}
-                onFit={() => setFitToken((t) => t + 1)}
-                onToggleGrid={() => setShowGrid((on) => !on)}
-                onToggleSnap={() => setSnap((on) => !on)}
-                onShortcuts={openShortcuts}
-                floatingChrome={floatingChrome}
-                radialDock={styleMode === 'neon'}
-              />
-            </ResizablePanel>
+              {/* Sin `defaultSize`: el lienzo se queda con lo que dejan los otros dos. */}
+              <ResizablePanel id="lienzo">
+                <Canvas
+                  canvasRef={canvasRef}
+                  records={records}
+                  selection={selection}
+                  rotation={state.rotation}
+                  showGrid={showGrid}
+                  snap={snap}
+                  placing={placing}
+                  fitToken={fitToken}
+                  sheetFitToken={sheetFitToken}
+                  titleLayout={titleLayout}
+                  showTitleBlock={!titleBlockHidden}
+                  onSelect={onSelect}
+                  onDragPreview={onDragPreview}
+                  onDragCommit={onDragCommit}
+                  onPlace={onPlace}
+                  wireStart={wireStart}
+                  live={live}
+                  motorDirection={motorDirection}
+                  states={visualStates}
+                  liveWires={liveWires}
+                  reversedWires={reversedWires}
+                  closedContacts={closedContacts}
+                  simulating={running}
+                  cornerRadius={floatingChrome ? WIRE_CORNER_RADIUS : 0}
+                  phaseByWire={phaseByWire}
+                  highlight={highlight}
+                  locate={locate}
+                  onZoom={setZoom}
+                  onInsertVertex={onInsertVertex}
+                  onVertexSelect={onVertexSelect}
+                  onCancel={cancel}
+                  onFit={() => setFitToken((t) => t + 1)}
+                  onToggleGrid={() => setShowGrid((on) => !on)}
+                  onToggleSnap={() => setSnap((on) => !on)}
+                  onShortcuts={openShortcuts}
+                  floatingChrome={floatingChrome}
+                  radialDock={styleMode === 'neon'}
+                />
+              </ResizablePanel>
 
-          </Resizable>
+            </Resizable>
 
-          <ComponentInsertionBar
-            ref={insertionBar}
-            scope={scope}
-            placing={placing}
-            onPick={paletteOnPick}
-            onFocusCanvas={focusCanvas}
-            canSearch={canSearch}
-            onDockChange={setInsertionBarDocked}
-            className="absolute z-30"
-          />
+            <ComponentInsertionBar
+              ref={insertionBar}
+              scope={scope}
+              placing={placing}
+              onPick={paletteOnPick}
+              onFocusCanvas={focusCanvas}
+              canSearch={canSearch}
+              onDockChange={setInsertionBarDocked}
+              className="absolute z-30"
+            />
+          </div>
+
+          {/* Borde del área de trabajo, en el layout: una franja debajo del
+              diagrama, sin capa modal ni trampa de foco. Los dos paneles
+              comparten un único host, que no existe si los dos están
+              ocultos. Con el Inspector abierto la franja se retira el ancho
+              del cajón: sus botones quedan fuera del drawer, no debajo. */}
+          {(settings.registroSimulacion || settings.controlesFijados) && (
+            <div
+              className="flex shrink-0 flex-col"
+              style={propertiesOpen ? { marginRight: INSPECTOR_DRAWER_WIDTH } : undefined}
+            >
+              {settings.registroSimulacion && (
+                <SimulationEventPanel
+                  log={eventLog}
+                  canLocate={puedeUbicar}
+                  onClose={() => {
+                    setSettings({ registroSimulacion: false });
+                    setLocate(null);
+                  }}
+                  onLocate={irAEvento}
+                />
+              )}
+              {settings.controlesFijados && (
+                <VirtualControlsPanel
+                  items={pinnedItems}
+                  running={running}
+                  onClose={() => setSettings({ controlesFijados: false })}
+                  onUse={usePinnedControl}
+                  onUnpin={unpinControl}
+                />
+              )}
+            </div>
+          )}
         </div>
 
         <footer className="relative z-10 flex h-[26px] shrink-0 items-center gap-3.5 border-t border-border bg-card px-3 font-mono text-[11px] tabular-nums text-muted-foreground shadow-chrome-up">
@@ -2651,6 +3011,19 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
             componentShortcut={shortcutTarget?.keys ?? null}
             canAssignShortcut={shortcutTarget !== null}
             onAssignShortcut={assignComponentShortcut}
+            pinCandidate={
+              pinSelection ? { label: pinSelection.label, pinned: pinSelection.pinned } : null
+            }
+            onTogglePin={pinSelection ? () => togglePinnedControl(pinSelection.record) : undefined}
+            records={project.records}
+            connectionsVisible={settings.conexionesInspector}
+            onHideConnections={() => {
+              // La misma preferencia que la casilla; la marca de «Ir» de la
+              // sección se retira con ella, como en el registro.
+              setSettings({ conexionesInspector: false });
+              setLocate(null);
+            }}
+            onLocateConnection={irARegistro}
           />
         </SheetContent>
       </Sheet>

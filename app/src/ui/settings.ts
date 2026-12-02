@@ -1,13 +1,20 @@
 /**
  * Ajustes de apariencia del simulador.
  *
- * Diez preferencias: cómo se dibuja el esquema y cómo se comporta la paleta —el
+ * Once preferencias: cómo se dibuja el esquema y cómo se comporta la paleta —el
  * tamaño de los bornes, el grosor de los cables, la forma de trazar un cable, la
- * orientación de los paneles de componentes y el auto cierre— y qué suena
+ * orientación de los paneles de componentes y el auto cierre—, qué suena
  * (`sonidosInterfaz`, `sonidosSimulacion`, S7), con su mute maestro
- * (`silenciado`, S9) y el zumbido del motor (`sonidoMotor`, S10). Viven fuera de
- * React para que el diálogo de configuración, el lienzo, la paleta y el motor de
- * sonido compartan el valor; la UI se suscribe con `useSyncExternalStore`.
+ * (`silenciado`, S9), el zumbido del motor (`sonidoMotor`, S10) y la visibilidad
+ * de las vistas de simulación (`registroSimulacion`, `controlesFijados` y
+ * `conexionesInspector`, 011). Viven fuera de React para que el diálogo de
+ * configuración, el lienzo, la paleta y el motor de sonido compartan el valor;
+ * la UI se suscribe con `useSyncExternalStore`.
+ *
+ * Las tres vistas de 011 son preferencias independientes: `registroSimulacion` y
+ * `controlesFijados` (los paneles del borde) y `conexionesInspector` (la sección
+ * del Inspector) no se encienden ni se apagan entre sí, y ni la lista de
+ * controles fijados ni la topología se guardan acá.
  *
  * Sin `localStorage` disponible (tests en node, modo privado) todo cae a los
  * valores por defecto sin romper la aplicación.
@@ -31,6 +38,24 @@ export type Settings = {
   wireWidth: WireWidth;
   paneles: Paneles;
   autoCierre: boolean;
+  /**
+   * Muestra el registro de simulación en el borde del área de trabajo. Es sólo
+   * visibilidad: esconderlo no detiene la corrida ni descarta el registro.
+   * Arranca apagado y ausente/ inválido cae a apagado.
+   */
+  registroSimulacion: boolean;
+  /**
+   * Muestra los controles fijados en el borde del área de trabajo. Es sólo
+   * visibilidad: la lista de fijados vive en la App, no en el almacenamiento.
+   * Arranca apagado y ausente/inválido cae a apagado.
+   */
+  controlesFijados: boolean;
+  /**
+   * Muestra la sección «Conexiones» dentro del Inspector de Propiedades. Es sólo
+   * visibilidad: no elige la vista del Inspector, no cambia la tabla flotante y
+   * no guarda topología. Arranca apagada y ausente/inválido cae a apagada.
+   */
+  conexionesInspector: boolean;
   /** Cues de la interfaz: abrir, guardar, errores, aparatos, colocar (S7). */
   sonidosInterfaz: boolean;
   /** Cues de la simulación: flancos de bobinas y protecciones (S7). */
@@ -72,6 +97,9 @@ export const DEFAULT_SETTINGS: Settings = {
   wireWidth: 'fino',
   paneles: 'horizontal',
   autoCierre: false,
+  registroSimulacion: false,
+  controlesFijados: false,
+  conexionesInspector: false,
   sonidosInterfaz: true,
   sonidosSimulacion: true,
   silenciado: false,
@@ -126,6 +154,18 @@ export function parseSettings(raw: string | null): Settings {
     paneles: isPaneles(record.paneles) ? record.paneles : DEFAULT_SETTINGS.paneles,
     autoCierre:
       typeof record.autoCierre === 'boolean' ? record.autoCierre : DEFAULT_SETTINGS.autoCierre,
+    registroSimulacion:
+      typeof record.registroSimulacion === 'boolean'
+        ? record.registroSimulacion
+        : DEFAULT_SETTINGS.registroSimulacion,
+    controlesFijados:
+      typeof record.controlesFijados === 'boolean'
+        ? record.controlesFijados
+        : DEFAULT_SETTINGS.controlesFijados,
+    conexionesInspector:
+      typeof record.conexionesInspector === 'boolean'
+        ? record.conexionesInspector
+        : DEFAULT_SETTINGS.conexionesInspector,
     sonidosInterfaz:
       typeof record.sonidosInterfaz === 'boolean'
         ? record.sonidosInterfaz
@@ -151,6 +191,9 @@ export function serializeSettings(settings: Settings): string {
     wireWidth: settings.wireWidth,
     paneles: settings.paneles,
     autoCierre: settings.autoCierre,
+    registroSimulacion: settings.registroSimulacion,
+    controlesFijados: settings.controlesFijados,
+    conexionesInspector: settings.conexionesInspector,
     sonidosInterfaz: settings.sonidosInterfaz,
     sonidosSimulacion: settings.sonidosSimulacion,
     silenciado: settings.silenciado,

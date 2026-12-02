@@ -81,6 +81,17 @@ export function wireWidthForStyle(style: StyleMode): 'fino' | 'normal' | 'grueso
 }
 
 /**
+ * Grilla natural de cada estilo: el lienzo del clásico, moderno y Neon es
+ * cuadriculado; Clara entra con la grilla apagada porque su superficie es papel
+ * limpio. Mismo contrato que la paleta y el grosor de cable: se aplica al
+ * entrar y al cambiar de estilo, y el interruptor manual manda hasta el próximo
+ * cambio de estilo.
+ */
+export function gridForStyle(style: StyleMode): boolean {
+  return style !== 'clara';
+}
+
+/**
  * Aplica los dos ejes al documento. Se llama en el arranque (antes de pintar)
  * y en cada cambio; el `toggle` con un booleano es idempotente.
  */

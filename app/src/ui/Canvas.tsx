@@ -90,6 +90,11 @@ interface Props {
   cornerRadius: number;
   /** Registros y punto marcados como falla desde un aviso. */
   highlight: { ids: number[]; at: Point | null } | null;
+  /**
+   * Aparatos señalados desde el Registro de simulación. Marca neutra y no
+   * interactiva: no es la selección ni el rojo de Avisos, y nunca acciona.
+   */
+  locate?: { ids: number[] } | null;
   onZoom: (k: number) => void;
   onInsertVertex: (id: number, x: number, y: number) => void;
   onVertexSelect: (vertex: Point | null) => void;
@@ -189,6 +194,7 @@ export function Canvas(props: Props): JSX.Element {
     floatingChrome,
     radialDock = false,
     phaseByWire = null,
+    locate = null,
   } = props;
 
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -1044,6 +1050,7 @@ export function Canvas(props: Props): JSX.Element {
             network={network}
             zoom={view.k}
             phaseByWire={phaseByWire}
+            locate={locate}
           />
           <SnapLayer snapMark={snapMark} />
           <TopLayer
@@ -1240,6 +1247,8 @@ interface SceneProps {
   network: Network;
   zoom: number;
   phaseByWire?: ReadonlyMap<number, PhaseTag> | null;
+  /** Aparatos con la marca neutra de «Ir»: no altera gestos ni selección. */
+  locate?: { ids: number[] } | null;
 }
 
 /**
@@ -1272,6 +1281,7 @@ function SceneView({
   network,
   zoom,
   phaseByWire = null,
+  locate = null,
 }: SceneProps): JSX.Element {
   return (
     <>
@@ -1313,6 +1323,7 @@ function SceneView({
                 state={states.get(rec.id) ?? 'idle'}
                 closed={closedContacts.has(rec.id)}
                 bad={highlight?.ids.includes(rec.id) ?? false}
+                located={locate?.ids.includes(rec.id) ?? false}
                 rotation={rotation[rec.id] ?? 0}
                 pins={pins.get(rec.id) ?? []}
                 cursorIndex={cursorPin?.componentId === rec.id ? cursorPin.pinIndex : null}
@@ -1452,6 +1463,7 @@ function ComponentView({
   state,
   closed,
   bad,
+  located,
   rotation,
   pins,
   cursorIndex,
@@ -1466,6 +1478,8 @@ function ComponentView({
   state: VisualState;
   closed: boolean;
   bad: boolean;
+  /** Marca neutra de «Ir» desde el registro: no es selección ni aviso. */
+  located: boolean;
   rotation: Rotation;
   pins: Point[];
   /** Índice del borne enfocado por el teclado, o null. */
@@ -1541,6 +1555,23 @@ function ComponentView({
       style={{ cursor: 'move' }}
     >
       <rect className="hitbox" x={hitBox.x} y={hitBox.y} width={hitBox.w} height={hitBox.h} />
+      {located && (
+        // Marca de «Ir» del registro de simulación: aro neutro, discontinuo y
+        // sin puntero. Distinto de la selección y del rojo de Avisos, no es un
+        // estado eléctrico y no puede accionar el aparato.
+        <rect
+          x={hitBox.x - 1.5}
+          y={hitBox.y - 1.5}
+          width={hitBox.w + 3}
+          height={hitBox.h + 3}
+          fill="none"
+          stroke="var(--select)"
+          strokeWidth={0.4}
+          strokeDasharray="2 1.5"
+          pointerEvents="none"
+          aria-hidden="true"
+        />
+      )}
       {anchored ? (
         <SymbolGlyph
           code={rec.code}

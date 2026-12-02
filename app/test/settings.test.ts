@@ -37,6 +37,9 @@ test('sin nada guardado valen los ajustes por defecto', () => {
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
+    controlesFijados: false,
+    conexionesInspector: false,
   });
 });
 
@@ -60,6 +63,9 @@ test('un objeto parcial completa cada campo con su default', () => {
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
+    controlesFijados: false,
+    conexionesInspector: false,
   });
   assert.deepEqual(parseSettings('{"autoCierre":true}'), {
     pinSize: 'normal',
@@ -72,6 +78,9 @@ test('un objeto parcial completa cada campo con su default', () => {
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
+    controlesFijados: false,
+    conexionesInspector: false,
   });
 });
 
@@ -88,6 +97,9 @@ test('un valor desconocido cae sólo al default de su campo', () => {
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
+    controlesFijados: false,
+    conexionesInspector: false,
   });
   assert.deepEqual(parseSettings('{"pinSize":"chico","wireWidth":"fino"}'), {
     pinSize: 'chico',
@@ -100,6 +112,9 @@ test('un valor desconocido cae sólo al default de su campo', () => {
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
+    controlesFijados: false,
+    conexionesInspector: false,
   });
 });
 
@@ -117,6 +132,9 @@ test('un tipo equivocado cae sólo al default de su campo', () => {
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
+    controlesFijados: false,
+    conexionesInspector: false,
   });
 });
 
@@ -139,6 +157,9 @@ test('serializar y volver a parsear devuelve los mismos ajustes', () => {
       sonidoMotor: true,
       cableHandling: 'actual',
       wireDraw: 'clics',
+      registroSimulacion: false,
+      controlesFijados: false,
+      conexionesInspector: false,
     },
     {
       pinSize: 'grande',
@@ -151,6 +172,9 @@ test('serializar y volver a parsear devuelve los mismos ajustes', () => {
       sonidoMotor: false,
       cableHandling: 'actual',
       wireDraw: 'clics',
+      registroSimulacion: false,
+      controlesFijados: false,
+      conexionesInspector: false,
     },
   ] as const;
   for (const settings of values) {
@@ -167,6 +191,9 @@ test('serializar y volver a parsear devuelve los mismos ajustes', () => {
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
+    controlesFijados: false,
+    conexionesInspector: false,
   });
   assert.deepEqual(JSON.parse(text), {
     pinSize: 'grande',
@@ -179,6 +206,9 @@ test('serializar y volver a parsear devuelve los mismos ajustes', () => {
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
+    controlesFijados: false,
+    conexionesInspector: false,
   });
 });
 
@@ -212,6 +242,9 @@ test('una orientación inválida cae a horizontal sin tocar los otros campos', (
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
+    controlesFijados: false,
+    conexionesInspector: false,
   });
 });
 
@@ -328,6 +361,9 @@ test('sin storage el store arranca en los defaults y avisa sólo al cambiar', ()
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
+    controlesFijados: false,
+    conexionesInspector: false,
   });
   assert.equal(avisos, 1);
 
@@ -343,6 +379,9 @@ test('sin storage el store arranca en los defaults y avisa sólo al cambiar', ()
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
+    controlesFijados: false,
+    conexionesInspector: false,
   });
   assert.equal(avisos, 2);
 
@@ -389,6 +428,9 @@ test('setSettings persiste el objeto mezclado bajo la clave y no escribe si nada
       sonidoMotor: true,
       cableHandling: 'actual',
       wireDraw: 'clics',
+      registroSimulacion: false,
+      controlesFijados: false,
+      conexionesInspector: false,
     });
     assert.equal(store.get(SETTINGS_KEY), serializeSettings(getSettings()));
 
@@ -457,6 +499,9 @@ test('un localStorage viejo sin los sonidos sigue funcionando con los defaults',
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
+    controlesFijados: false,
+    conexionesInspector: false,
   });
   // Interfaz, simulación y motor suenan de entrada.
   assert.equal(parseSettings('{}').sonidosInterfaz, true);
@@ -477,6 +522,9 @@ test('un valor que no es booleano cae sólo al default de su campo de sonido', (
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
+    controlesFijados: false,
+    conexionesInspector: false,
   });
   // El campo inválido no arrastra al otro: el que vale, se respeta.
   assert.deepEqual(parseSettings('{"sonidosInterfaz":null,"sonidosSimulacion":true}'), {
@@ -503,6 +551,9 @@ test('un localStorage sin el mute parsea con el sonido prendido', () => {
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
+    controlesFijados: false,
+    conexionesInspector: false,
   });
 });
 
@@ -524,6 +575,9 @@ test('un valor que no es booleano en el mute cae sólo al default de ese campo',
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
+    controlesFijados: false,
+    conexionesInspector: false,
   });
 });
 
@@ -545,6 +599,9 @@ test('un localStorage sin el zumbido del motor lo deja prendido', () => {
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
+    controlesFijados: false,
+    conexionesInspector: false,
   });
   // Y el interruptor guardado vuelve tal cual.
   assert.equal(parseSettings('{"sonidoMotor":true}').sonidoMotor, true);
@@ -566,6 +623,9 @@ test('un valor que no es booleano en el zumbido cae sólo al default de ese camp
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    registroSimulacion: false,
+    controlesFijados: false,
+    conexionesInspector: false,
   });
 });
 
@@ -609,4 +669,72 @@ test('una forma de dibujar cables desconocida cae a dos clics sin tocar los dem�
     ...DEFAULT_SETTINGS,
     pinSize: 'grande',
   });
+});
+
+// --- Registro de simulación (011) -----------------------------------------
+
+test('el registro de simulación arranca apagado y sólo se enciende con un booleano', () => {
+  assert.equal(DEFAULT_SETTINGS.registroSimulacion, false);
+  assert.equal(parseSettings(null).registroSimulacion, false);
+  assert.equal(parseSettings('{"registroSimulacion":true}').registroSimulacion, true);
+  // Un tipo equivocado o un valor ausente no encienden el panel por accidente.
+  assert.equal(parseSettings('{"registroSimulacion":"si"}').registroSimulacion, false);
+  assert.equal(parseSettings('{"registroSimulacion":1}').registroSimulacion, false);
+  assert.equal(parseSettings('{"autoCierre":true}').registroSimulacion, false);
+});
+
+test('la visibilidad del registro sobrevive el round-trip de serialización', () => {
+  const guardado = serializeSettings({ ...DEFAULT_SETTINGS, registroSimulacion: true });
+  assert.equal(parseSettings(guardado).registroSimulacion, true);
+  assert.deepEqual(parseSettings(serializeSettings(DEFAULT_SETTINGS)), DEFAULT_SETTINGS);
+});
+
+// --- Controles fijados (011) ----------------------------------------------
+
+test('los controles fijados arrancan apagados y sólo se encienden con un booleano', () => {
+  assert.equal(DEFAULT_SETTINGS.controlesFijados, false);
+  assert.equal(parseSettings(null).controlesFijados, false);
+  assert.equal(parseSettings('{}').controlesFijados, false);
+  assert.equal(parseSettings('{"controlesFijados":true}').controlesFijados, true);
+  // Un tipo equivocado o un valor ausente no encienden el panel por accidente.
+  assert.equal(parseSettings('{"controlesFijados":"si"}').controlesFijados, false);
+  assert.equal(parseSettings('{"controlesFijados":1}').controlesFijados, false);
+  assert.equal(parseSettings('{"controlesFijados":null}').controlesFijados, false);
+  assert.equal(parseSettings('{"autoCierre":true}').controlesFijados, false);
+  // Los dos paneles del borde son preferencias independientes.
+  assert.equal(parseSettings('{"registroSimulacion":true}').controlesFijados, false);
+});
+
+test('la visibilidad de los controles fijados sobrevive el round-trip de serialización', () => {
+  const guardado = serializeSettings({ ...DEFAULT_SETTINGS, controlesFijados: true });
+  assert.equal(JSON.parse(guardado).controlesFijados, true);
+  assert.equal(parseSettings(guardado).controlesFijados, true);
+  assert.deepEqual(parseSettings(serializeSettings(DEFAULT_SETTINGS)), DEFAULT_SETTINGS);
+});
+
+// --- Conexiones en el Inspector (011) -------------------------------------
+
+test('la sección de conexiones arranca apagada y sólo se enciende con un booleano', () => {
+  assert.equal(DEFAULT_SETTINGS.conexionesInspector, false);
+  assert.equal(parseSettings(null).conexionesInspector, false);
+  assert.equal(parseSettings('{}').conexionesInspector, false);
+  assert.equal(parseSettings('{"conexionesInspector":true}').conexionesInspector, true);
+  // Un tipo equivocado o un valor ausente no abren la sección por accidente.
+  assert.equal(parseSettings('{"conexionesInspector":"si"}').conexionesInspector, false);
+  assert.equal(parseSettings('{"conexionesInspector":1}').conexionesInspector, false);
+  assert.equal(parseSettings('{"conexionesInspector":null}').conexionesInspector, false);
+  assert.equal(parseSettings('{"autoCierre":true}').conexionesInspector, false);
+  // Es una preferencia propia: los paneles del borde no la encienden.
+  assert.equal(parseSettings('{"registroSimulacion":true}').conexionesInspector, false);
+  assert.equal(parseSettings('{"controlesFijados":true}').conexionesInspector, false);
+});
+
+test('la visibilidad de la sección de conexiones sobrevive el round-trip de serialización', () => {
+  const guardado = serializeSettings({ ...DEFAULT_SETTINGS, conexionesInspector: true });
+  assert.equal(JSON.parse(guardado).conexionesInspector, true);
+  assert.equal(parseSettings(guardado).conexionesInspector, true);
+  // Encenderla no toca las otras dos visibilidades.
+  assert.equal(parseSettings(guardado).registroSimulacion, false);
+  assert.equal(parseSettings(guardado).controlesFijados, false);
+  assert.deepEqual(parseSettings(serializeSettings(DEFAULT_SETTINGS)), DEFAULT_SETTINGS);
 });

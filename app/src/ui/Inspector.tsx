@@ -1,10 +1,12 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { JSX, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import {
   ChevronRightIcon,
   InfoIcon,
   KeyboardIcon,
   MousePointerClickIcon,
+  PinIcon,
+  PinOffIcon,
   RotateCwIcon,
   StarIcon,
   Trash2Icon,
@@ -17,6 +19,8 @@ import { hasColorSlot } from '../model/component-spec.ts';
 import { isApplePlatform, useShortcutHint } from './shortcuts.ts';
 import { keyEventToKeys } from './shortcut-bindings.ts';
 import { resolveSymbol } from '../symbols/library.ts';
+import { ComponentConnectionsPanel } from './ComponentConnectionsPanel.tsx';
+import { buildComponentConnections } from './component-connection-rows.ts';
 import type { Rotation } from '../editor/state.ts';
 import { cableLength, cableNumberOf, cableSegments, type Finding, type Network } from '../editor/network.ts';
 import type { Point } from '../editor/pins.ts';
@@ -82,6 +86,26 @@ interface Props {
   /** Sólo los aparatos accionables pueden tener atajo. */
   canAssignShortcut?: boolean;
   onAssignShortcut: (keys: string | null) => void;
+  /**
+   * Control fijable de la selección actual, con su rótulo ya desambiguado. Es
+   * `null` cuando la selección no es un único mando que se accione solo
+   * (protección, auxiliar ligado a una, cable o multi-selección).
+   */
+  pinCandidate?: { label: string; pinned: boolean } | null;
+  /** Fijar o soltar ese control en el panel del borde. No edita el dibujo. */
+  onTogglePin?: () => void;
+  /**
+   * Registros comprometidos del documento, todas las hojas. La sección de
+   * conexiones resuelve la hoja y la identidad de cada par contra este arreglo,
+   * así que no se conforma con la tajada de la hoja activa.
+   */
+  records?: readonly CadeRecordModel[];
+  /** Ver → Paneles → Conexiones en el Inspector. */
+  connectionsVisible?: boolean;
+  /** Oculta la sección sin cerrar el Inspector (misma preferencia que la casilla). */
+  onHideConnections?: () => void;
+  /** Lleva el lienzo al aparato del otro lado, en su hoja. No edita ni acciona. */
+  onLocateConnection?: (recordId: number, sheet: number) => void;
 }
 
 export function Inspector(props: Props): JSX.Element {
@@ -97,7 +121,40 @@ export function Inspector(props: Props): JSX.Element {
     readOnly,
     collapsibleSections,
     view = 'propiedades',
+    records,
+    connectionsVisible = false,
+    onHideConnections,
+    onLocateConnection,
   } = props;
+
+  /*
+   * Conexiones del componente elegido.
+   *
+   * La topología se arma con el dibujo comprometido **sólo mientras la sección
+   * se ve** y se recuerda acá, en el Inspector: si viviera dentro de la sección,
+   * cada cambio de selección la remontaría y volvería a recorrer la netlist.
+   * Elegir otro aparato filtra esta proyección, no la reconstruye, y la
+   * visibilidad del panel nunca entra en la red del motor.
+   *
+   * La sección se muestra igual cuando la selección no sirve —nada, un cable,
+   * varias piezas, un registro repetido—: ahí pide un componente en vez de
+   * desaparecer sin explicación.
+   */
+  const mostrarConexiones = connectionsVisible && records !== undefined && view === 'propiedades';
+  const topology = useMemo(
+    () => (mostrarConexiones ? buildComponentConnections(records ?? [], props.network) : null),
+    // La selección no está acá a propósito: sólo el dibujo comprometido decide.
+    [mostrarConexiones, records, props.network],
+  );
+  const connections =
+    topology && onHideConnections && onLocateConnection ? (
+      <ComponentConnectionsPanel
+        topology={topology}
+        selected={selected}
+        onHide={onHideConnections}
+        onLocate={onLocateConnection}
+      />
+    ) : null;
 
   if (view === 'avisos') {
     return (
@@ -167,6 +224,7 @@ export function Inspector(props: Props): JSX.Element {
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
+        {connections}
         <Findings findings={findings} onAddJunction={onAddJunction} onRemoveJunction={onRemoveJunction} onFocusFinding={onFocusFinding} readOnly={readOnly} collapsible={collapsibleSections} />
       </InspectorShell>
     );
@@ -182,7 +240,9 @@ export function Inspector(props: Props): JSX.Element {
     const sameCable =
       wires.length === selected.length && wires.length > 0 && new Set(wires.map((w) => cableNumberOf(w))).size === 1;
     if (sameCable) {
-      return <Single key={wires[0]!.id} rec={wires[0]!} vertexBlock={vertexBlock} {...props} />;
+      return (
+        <Single key={wires[0]!.id} rec={wires[0]!} vertexBlock={vertexBlock} connections={connections} {...props} />
+      );
     }
 
     return (
@@ -215,13 +275,14 @@ export function Inspector(props: Props): JSX.Element {
             Borrar
           </Button>
         </div>
+        {connections}
         <Findings findings={findings} onAddJunction={onAddJunction} onRemoveJunction={onRemoveJunction} onFocusFinding={onFocusFinding} readOnly={readOnly} collapsible={collapsibleSections} />
       </InspectorShell>
     );
   }
 
   const rec = selected[0]!;
-  return <Single key={rec.id} rec={rec} vertexBlock={vertexBlock} {...props} />;
+  return <Single key={rec.id} rec={rec} vertexBlock={vertexBlock} connections={connections} {...props} />;
 }
 
 function InspectorShell({ children }: { children: ReactNode }): JSX.Element {
@@ -422,7 +483,15 @@ function Single({
   componentShortcut,
   canAssignShortcut = false,
   onAssignShortcut,
-}: Props & { rec: CadeRecordModel; vertexBlock: JSX.Element | null }): JSX.Element {
+  pinCandidate = null,
+  onTogglePin,
+  connections,
+}: Props & {
+  rec: CadeRecordModel;
+  vertexBlock: JSX.Element | null;
+  /** Sección de conexiones ya armada; `null` si la preferencia está apagada. */
+  connections: JSX.Element | null;
+}): JSX.Element {
   const [draft, setDraft] = useState(rec.designator);
   const [cableDraft, setCableDraft] = useState(String(cableNumberOf(rec)));
   const [pinDrafts, setPinDrafts] = useState(rec.pins);
@@ -710,6 +779,40 @@ function Single({
             >
               <StarIcon className={favorite ? 'fill-current text-[var(--tone-senalizacion)]' : 'text-muted-foreground'} />
             </Button>
+            {/* Fijar tampoco edita el dibujo: la lista vive en la App y se
+                vacía cuando el documento cambia, así que se puede fijar
+                también con la simulación en marcha. */}
+            {pinCandidate && onTogglePin && (
+              <Button
+                variant="outline"
+                size="sm"
+                data-slot="pin-control"
+                aria-pressed={pinCandidate.pinned}
+                aria-label={
+                  pinCandidate.pinned
+                    ? `Soltar control ${pinCandidate.label}`
+                    : `Fijar control ${pinCandidate.label}`
+                }
+                title={
+                  pinCandidate.pinned
+                    ? 'Quitar del panel Controles fijados'
+                    : 'Accionarlo desde el panel Controles fijados'
+                }
+                onClick={onTogglePin}
+                onKeyDown={(event) => {
+                  // La tecla del botón enfocado es del botón: si el aparato
+                  // tiene Enter como atajo, no se acciona por segunda vez.
+                  if (event.key === ' ' || event.key === 'Enter') event.stopPropagation();
+                }}
+              >
+                {pinCandidate.pinned ? (
+                  <PinOffIcon data-icon="inline-start" />
+                ) : (
+                  <PinIcon data-icon="inline-start" />
+                )}
+                {pinCandidate.pinned ? 'Soltar' : 'Fijar'}
+              </Button>
+            )}
           </div>
 
           {deg > 0 && (
@@ -731,6 +834,7 @@ function Single({
         />
       )}
 
+      {connections}
       <Findings findings={findings} onAddJunction={onAddJunction} onRemoveJunction={onRemoveJunction} onFocusFinding={onFocusFinding} readOnly={readOnly} collapsible={collapsibleSections} />
     </InspectorShell>
   );
