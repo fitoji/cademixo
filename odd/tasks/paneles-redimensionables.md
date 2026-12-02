@@ -60,7 +60,7 @@ Branch: `main` local.
   interacción es manual del usuario.
 - L4: hecho (T1–T4).
   - Versión instalada: `@ui-sdk/react@0.1.0-beta.13` y `@ui-sdk/core@0.1.0-beta.13`,
-    exactas (sin `^` ni `~`), con `pnpm --filter electro-simulador add --save-exact`.
+    exactas (sin `^` ni `~`), con `pnpm --filter cademixo add --save-exact`.
     Verificado por `node -e` sobre los dos `package.json` en `node_modules`, por
     `npx tsc --noEmit` (exit 0) y por el build. Licencia Apache-2.0, peers
     `react >=19` (acá 19.2/19.3), cumplidos.

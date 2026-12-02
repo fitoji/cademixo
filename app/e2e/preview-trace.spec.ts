@@ -12,7 +12,7 @@
  *  - al soltar: latencia desde pointerup hasta el DOM con la edición confirmada
  *    (botón «Deshacer» habilitado) y reconstrucciones de esa fase.
  *
- * No corre por defecto: PREVIEW_TRACE=1 pnpm --filter electro-simulador trace
+ * No corre por defecto: PREVIEW_TRACE=1 pnpm --filter cademixo trace
  */
 import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
