@@ -90,6 +90,6 @@ test('cada estilo carga la paleta en su orientación natural', () => {
   assert.equal(panelesForStyle('clara'), 'vertical');
   assert.equal(wireWidthForStyle('clasico'), 'fino');
   assert.equal(wireWidthForStyle('moderno'), 'normal');
-  assert.equal(wireWidthForStyle('neon'), 'normal');
+  assert.equal(wireWidthForStyle('neon'), 'grueso');
   assert.equal(wireWidthForStyle('clara'), 'normal');
 });

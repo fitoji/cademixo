@@ -24,6 +24,13 @@ test('Ver → Estilos cambia el estilo y acompaña al selector del encabezado', 
   expect(fonts.ui).toContain('Outfit Variable');
   expect(fonts.data).toContain('Fira Code Variable');
 
+  // Neon dibuja los cables gruesos (0,48).
+  await expect
+    .poll(() =>
+      page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--wire-w').trim()),
+    )
+    .toBe('0.48');
+
   await page.getByRole('menuitem', { name: 'Ver', exact: true }).click();
   await page.getByRole('menuitemradio', { name: 'Clásico' }).click();
 

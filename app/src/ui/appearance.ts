@@ -69,13 +69,15 @@ export function panelesForStyle(style: StyleMode): 'horizontal' | 'vertical' {
 }
 
 /**
- * Grosor de cable natural de cada estilo: el clásico imita el pelo de CADe_SIMU
- * y el moderno usa el trazo legible. Mismo contrato que la paleta: se aplica al
- * entrar y al cambiar de estilo, y el ajuste manual de Configuración manda
- * hasta el próximo cambio de estilo.
+ * Grosor de cable natural de cada estilo: el clásico imita el pelo de CADe_SIMU,
+ * el moderno usa el trazo legible y Neon va grueso. Mismo contrato que la
+ * paleta: se aplica al entrar y al cambiar de estilo, y el ajuste manual de
+ * Configuración manda hasta el próximo cambio de estilo.
  */
-export function wireWidthForStyle(style: StyleMode): 'fino' | 'normal' {
-  return style === 'clasico' ? 'fino' : 'normal';
+export function wireWidthForStyle(style: StyleMode): 'fino' | 'normal' | 'grueso' {
+  if (style === 'clasico') return 'fino';
+  if (style === 'neon') return 'grueso';
+  return 'normal';
 }
 
 /**

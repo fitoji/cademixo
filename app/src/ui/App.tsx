@@ -502,10 +502,10 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   }, [mode, styleMode]);
 
   // Cada estilo carga su paleta en la orientación natural y su grosor de cable:
-  // clásico imita el plano de obra de CADe_SIMU (paleta arriba, cable fino) y
-  // moderno usa la columna lateral con el trazo legible. Se aplica al entrar y
-  // al cambiar de estilo; el ajuste manual de Configuración manda hasta el
-  // próximo cambio de estilo.
+  // clásico imita el plano de obra de CADe_SIMU (paleta arriba, cable fino),
+  // moderno usa la columna lateral con trazo legible y Neon dibuja grueso. Se
+  // aplica al entrar y al cambiar de estilo; el ajuste manual de Configuración
+  // manda hasta el próximo cambio de estilo.
   useEffect(() => {
     setSettings({
       paneles: panelesForStyle(styleMode),
