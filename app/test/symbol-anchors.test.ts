@@ -843,3 +843,22 @@ test('10501: sólo los conductos y el sensor llevan tinta de referencia', () => 
   assert.deepEqual(rolesAt(39, -1), ['air-sensor']);
   assert.deepEqual(rolesAt(6, 6), []);
 });
+
+test('10501: el rótulo «Simu» va fuera del marco, a la izquierda como en CADe', () => {
+  const block = resolveSymbol(10501, []);
+  for (const [w, h] of [[69, 57], [138, 171]] as const) {
+    const labels = block.labels?.(w, h) ?? [];
+    assert.equal(labels.length, 1, `el bloque ${w}x${h} pinta ${labels.length} rótulos`);
+    const [label] = labels;
+    assert.ok(label);
+    assert.equal(label.value, 'Simu');
+    // `capturas-componentes.md` mide el rótulo de CADe fuera del marco, a la
+    // izquierda del origen y sobre la fila 12 (tolerancia ±0.5 u).
+    assert.equal(label.x, -16, `el rótulo volvió al centro del bloque (${w}x${h})`);
+    assert.equal(label.y, 12, 'el rótulo perdió la fila 12 de la captura');
+    assert.equal(label.anchor, 'middle');
+    // Cuerpo de designador del lienzo (`diagram.css`: 2.6), no la escala del
+    // bloque: centrado y a 0.16 medía 9.12 y tapaba la escena neumática.
+    assert.equal(label.size, 2.6, 'el rótulo vuelve a escalar con el bloque');
+  }
+});

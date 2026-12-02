@@ -1746,8 +1746,11 @@ const simuBlock: SymbolDef = {
       path([18,51], [20,54], [16,54], [18,51]),
     ];
   },
-  labels(w, h) {
-    return [{ x: w / 2, y: h / 2, value: 'Simu', size: Math.min(w, h) * 0.16, anchor: 'middle' }];
+  labels() {
+    // CADe pinta el rótulo FUERA del marco: a la izquierda del origen y sobre la
+    // fila 12 (`capturas-componentes.md`, tolerancia ±0.5 u). Centrado
+    // y escalado con el bloque medía 9.12 y tapaba la escena neumática.
+    return [{ x: -16, y: 12, value: 'Simu', size: 2.6, anchor: 'middle' }];
   },
 };
 
