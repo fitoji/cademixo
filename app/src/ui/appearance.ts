@@ -81,6 +81,15 @@ export function wireWidthForStyle(style: StyleMode): 'fino' | 'normal' | 'grueso
 }
 
 /**
+ * Clara entra con el lienzo limpio: al cargar ese estilo la grilla se apaga.
+ * Los otros tres estilos no la tocan, así que el interruptor manual del menú
+ * y del dock manda siempre que no se esté entrando a Clara.
+ */
+export function claraApagaGrilla(style: StyleMode): boolean {
+  return style === 'clara';
+}
+
+/**
  * Aplica los dos ejes al documento. Se llama en el arranque (antes de pintar)
  * y en cada cambio; el `toggle` con un booleano es idempotente.
  */

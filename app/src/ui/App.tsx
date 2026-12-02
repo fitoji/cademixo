@@ -227,6 +227,7 @@ import { resolveSymbol } from '../symbols/library.ts';
 import { getSettings, setSettings, subscribeSettings, wireStroke } from './settings.ts';
 import {
   applyAppearance,
+  claraApagaGrilla,
   panelesForStyle,
   parseStyle,
   persistMode,
@@ -313,7 +314,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   const [activeSheet, setActiveSheet] = useState(0);
   const [placing, setPlacing] = useState<number | null>(null);
   const [preview, setPreview] = useState<DragOp | null>(null);
-  const [showGrid, setShowGrid] = useState(true);
+  const [showGrid, setShowGrid] = useState(() => !claraApagaGrilla(readStyle()));
   const [snap, setSnap] = useState(true);
   const [fitToken, setFitToken] = useState(0);
   const [sheetFitToken, setSheetFitToken] = useState(0);
@@ -548,12 +549,14 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   // clásico imita el plano de obra de CADe_SIMU (paleta arriba, cable fino),
   // moderno usa la columna lateral con trazo legible y Neon dibuja grueso. Se
   // aplica al entrar y al cambiar de estilo; el ajuste manual de Configuración
-  // manda hasta el próximo cambio de estilo.
+  // manda hasta el próximo cambio de estilo. Clara además entra con la grilla
+  // apagada: su lienzo es papel limpio, y el interruptor la vuelve a encender.
   useEffect(() => {
     setSettings({
       paneles: panelesForStyle(styleMode),
       wireWidth: wireWidthForStyle(styleMode),
     });
+    if (claraApagaGrilla(styleMode)) setShowGrid(false);
   }, [styleMode]);
 
   /**
