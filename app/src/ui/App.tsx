@@ -1526,20 +1526,26 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   }, [state?.text]);
 
   /**
-   * «Ir» del registro: abre la hoja del aparato con el encuadre existente y lo
-   * señala con una marca neutra. No selecciona ni acciona el aparato: no es un
-   * clic en el símbolo.
+   * «Ir» de una vista de sólo lectura: abre la hoja del aparato con el encuadre
+   * existente y lo señala con una marca neutra. No selecciona ni acciona el
+   * aparato —no es un clic en el símbolo— y no edita el dibujo.
    */
-  const irAEvento = useCallback(
-    (target: SimulationEventTarget): void => {
+  const irARegistro = useCallback(
+    (recordId: number, sheet: number): void => {
       if (!project) return;
       const sheets = project.sheets.length;
       if (sheets === 0) return;
-      setActiveSheet(Math.max(0, Math.min(sheets - 1, target.sheet)));
+      setActiveSheet(Math.max(0, Math.min(sheets - 1, sheet)));
       setSheetFitToken((t) => t + 1);
-      setLocate({ ids: [target.recordId] });
+      setLocate({ ids: [recordId] });
     },
     [project],
+  );
+
+  /** «Ir» del registro de simulación: el mismo traslado, con el destino tipado. */
+  const irAEvento = useCallback(
+    (target: SimulationEventTarget): void => irARegistro(target.recordId, target.sheet),
+    [irARegistro],
   );
 
   /** Cambiar de hoja a mano descarta la marca de «Ir» de la hoja anterior. */
@@ -2542,6 +2548,21 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
                       >
                         Controles fijados
                       </MenubarCheckboxItem>
+                      {/* La sección vive dentro del Inspector: marcarla lo abre
+                          en su vista de siempre. Cerrar el Inspector no la
+                          apaga, y ocultarla no cierra el Inspector. */}
+                      <MenubarCheckboxItem
+                        checked={settings.conexionesInspector}
+                        onCheckedChange={(checked) => {
+                          const visible = checked === true;
+                          setSettings({ conexionesInspector: visible });
+                          if (!visible) return;
+                          setSheetView('propiedades');
+                          setPropertiesOpen(true);
+                        }}
+                      >
+                        Conexiones en el Inspector
+                      </MenubarCheckboxItem>
                     </MenubarSubContent>
                   </MenubarSub>
                 </MenubarGroup>
@@ -2976,6 +2997,15 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
               pinSelection ? { label: pinSelection.label, pinned: pinSelection.pinned } : null
             }
             onTogglePin={pinSelection ? () => togglePinnedControl(pinSelection.record) : undefined}
+            records={project.records}
+            connectionsVisible={settings.conexionesInspector}
+            onHideConnections={() => {
+              // La misma preferencia que la casilla; la marca de «Ir» de la
+              // sección se retira con ella, como en el registro.
+              setSettings({ conexionesInspector: false });
+              setLocate(null);
+            }}
+            onLocateConnection={irARegistro}
           />
         </SheetContent>
       </Sheet>
