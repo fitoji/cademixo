@@ -26,6 +26,7 @@ import {
   SaveIcon,
   SparklesIcon,
   SunIcon,
+  SunMediumIcon,
   Table2Icon,
   Trash2Icon,
   Undo2Icon,
@@ -299,6 +300,8 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   const [zoom, setZoom] = useState(4);
   const [mode, setMode] = useState<Mode>(readMode);
   const [styleMode, setStyleMode] = useState<StyleMode>(readStyle);
+  // Neon y Clara fijan la luminosidad: el interruptor día/noche no aplica.
+  const fixedMode: Mode | null = styleMode === 'neon' ? 'dark' : styleMode === 'clara' ? 'light' : null;
   const floatingChrome = styleMode !== 'clasico';
   const scope = useSyncExternalStore(subscribeScope, getScope, getScope);
   const settings = useSyncExternalStore(subscribeSettings, getSettings, getSettings);
@@ -2269,18 +2272,22 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
                     <SparklesIcon />
                     Neon
                   </MenubarRadioItem>
+                  <MenubarRadioItem value="clara">
+                    <SunMediumIcon />
+                    Clara
+                  </MenubarRadioItem>
                 </MenubarRadioGroup>
                 <MenubarSeparator />
                 <MenubarLabel>Modo de color</MenubarLabel>
                 <MenubarRadioGroup
-                  value={styleMode === 'neon' ? 'dark' : mode}
+                  value={fixedMode ?? mode}
                   onValueChange={(value) => setMode(value as Mode)}
                 >
-                  <MenubarRadioItem value="light" disabled={styleMode === 'neon'}>
+                  <MenubarRadioItem value="light" disabled={fixedMode !== null}>
                     <SunIcon />
                     Modo día
                   </MenubarRadioItem>
-                  <MenubarRadioItem value="dark" disabled={styleMode === 'neon'}>
+                  <MenubarRadioItem value="dark" disabled={fixedMode !== null}>
                     <MoonIcon />
                     Modo noche
                   </MenubarRadioItem>
@@ -2441,6 +2448,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
             <option value="moderno">Moderno</option>
             <option value="clasico">Clásico</option>
             <option value="neon">Neon</option>
+            <option value="clara">Clara</option>
           </select>
 
           <Tooltip>
@@ -2448,15 +2456,25 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
               <Button
                 variant="ghost"
                 size="icon-sm"
-                aria-label={styleMode === 'neon' ? 'Neon usa modo noche' : mode === 'dark' ? 'Cambiar a modo día' : 'Cambiar a modo noche'}
-                aria-pressed={styleMode !== 'neon' && mode === 'light'}
-                disabled={styleMode === 'neon'}
+                aria-label={
+                  fixedMode === 'dark'
+                    ? 'Neon usa modo noche'
+                    : fixedMode === 'light'
+                      ? 'Clara usa modo día'
+                      : mode === 'dark'
+                        ? 'Cambiar a modo día'
+                        : 'Cambiar a modo noche'
+                }
+                aria-pressed={fixedMode === null && mode === 'light'}
+                disabled={fixedMode !== null}
                 onClick={() => setMode(mode === 'dark' ? 'light' : 'dark')}
               >
-                {styleMode !== 'neon' && mode === 'dark' ? <SunIcon /> : <MoonIcon />}
+                {fixedMode === 'light' ? <SunIcon /> : fixedMode === 'dark' ? <MoonIcon /> : mode === 'dark' ? <SunIcon /> : <MoonIcon />}
               </Button>
             </TooltipTrigger>
-            <TooltipContent>{mode === 'dark' ? 'Modo día' : 'Modo noche'}</TooltipContent>
+            <TooltipContent>
+              {fixedMode === 'dark' ? 'Neon usa modo noche' : fixedMode === 'light' ? 'Clara usa modo día' : mode === 'dark' ? 'Modo día' : 'Modo noche'}
+            </TooltipContent>
           </Tooltip>
 
           <Separator orientation="vertical" className="mx-0.5 h-5" />

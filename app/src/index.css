@@ -351,6 +351,29 @@
   caret-color: var(--primary);
 }
 
+:root.clara {
+  color-scheme: light;
+  --radius: 0.625rem;
+  --background: #fbfaf9;
+  --foreground: #121212;
+  --card: #fcfcfb;
+  --card-foreground: #121212;
+  --popover: #fcfcfb;
+  --popover-foreground: #121212;
+  --primary: #ea0413;
+  --primary-foreground: #ffffff;
+  --secondary: #fedbd7;
+  --secondary-foreground: #121212;
+  --muted: #f0eeec;
+  --muted-foreground: #5d5d5d;
+  --accent: #fedbd7;
+  --accent-foreground: #121212;
+  --destructive: #c92a2a;
+  --border: #dfdedb;
+  --input: #dfdedb;
+  --ring: #ea0413;
+}
+
 :root.neon ::selection {
   background: color-mix(in oklab, var(--primary) 38%, transparent);
   color: var(--foreground);

@@ -32,10 +32,11 @@ test('sólo light enciende el día', () => {
   assert.equal(parseMode(null), 'dark');
 });
 
-test('el estilo conserva las opciones históricas y reconoce Neon', () => {
+test('el estilo conserva las opciones históricas y reconoce Neon y Clara', () => {
   assert.equal(parseStyle('moderno'), 'moderno');
   assert.equal(parseStyle('clasico'), 'clasico');
   assert.equal(parseStyle('neon'), 'neon');
+  assert.equal(parseStyle('clara'), 'clara');
   assert.equal(parseStyle('light'), 'clasico');
   assert.equal(parseStyle('Moderno'), 'clasico');
   assert.equal(parseStyle(null), 'clasico');
@@ -48,15 +49,17 @@ test('sin localStorage valen noche y clásico', () => {
 
 test('el modo y el estilo se interpretan por separado', () => {
   const modos = ['dark', 'light'] as const;
-  const estilos = ['clasico', 'moderno', 'neon'] as const;
+  const estilos = ['clasico', 'moderno', 'neon', 'clara'] as const;
   const looks = new Set<string>();
   for (const modo of modos) {
     for (const estilo of estilos) looks.add(`${parseMode(modo)}:${parseStyle(estilo)}`);
   }
   assert.deepEqual([...looks].sort(), [
+    'dark:clara',
     'dark:clasico',
     'dark:moderno',
     'dark:neon',
+    'light:clara',
     'light:clasico',
     'light:moderno',
     'light:neon',
@@ -84,7 +87,9 @@ test('cada estilo carga la paleta en su orientación natural', () => {
   assert.equal(panelesForStyle('clasico'), 'horizontal');
   assert.equal(panelesForStyle('moderno'), 'vertical');
   assert.equal(panelesForStyle('neon'), 'vertical');
+  assert.equal(panelesForStyle('clara'), 'vertical');
   assert.equal(wireWidthForStyle('clasico'), 'fino');
   assert.equal(wireWidthForStyle('moderno'), 'normal');
   assert.equal(wireWidthForStyle('neon'), 'normal');
+  assert.equal(wireWidthForStyle('clara'), 'normal');
 });

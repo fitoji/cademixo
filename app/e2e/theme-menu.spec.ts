@@ -30,3 +30,21 @@ test('Ver → Estilos cambia el estilo y acompaña al selector del encabezado', 
   await expect(page.locator('html')).not.toHaveClass(/neon/);
   await expect(theme).toHaveValue('clasico');
 });
+
+test('Ver → Estilos ofrece Clara, que fuerza modo día', async ({ page }) => {
+  await page.goto('/');
+  const theme = page.locator('select#ui-theme');
+
+  await page.getByRole('menuitem', { name: 'Ver', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Clara' }).click();
+
+  await expect(page.locator('html')).toHaveClass(/clara/);
+  await expect(page.locator('html')).not.toHaveClass(/dark/);
+  await expect(theme).toHaveValue('clara');
+  await expect(page.getByRole('button', { name: 'Clara usa modo día' })).toBeDisabled();
+
+  const background = await page.evaluate(() =>
+    getComputedStyle(document.documentElement).getPropertyValue('--background').trim(),
+  );
+  expect(background).toBe('#fbfaf9');
+});

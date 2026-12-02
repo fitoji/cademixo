@@ -45,6 +45,7 @@ const WORLDS: Record<string, string[]> = {
   'clásico noche': [':root', '.dark'],
   'moderno día': [':root', ':root.moderno'],
   'moderno noche': [':root', '.dark', ':root.moderno', '.dark.moderno'],
+  'clara día': [':root', ':root.clara'],
 };
 
 function tokens(world: string): Record<string, string> {

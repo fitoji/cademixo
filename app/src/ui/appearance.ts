@@ -3,8 +3,9 @@
  *
  * - `mode` (día / noche) gobierna la clase `.dark` en `<html>` y, con ella,
  *   todos los tokens de color.
- * - `style` (clásico / moderno / neon) gobierna los tokens de interfaz. Neon
- *   se muestra en oscuro sin sobrescribir la preferencia de día/noche.
+ * - `style` (clásico / moderno / neon / clara) gobierna los tokens de interfaz.
+ *   Neon se muestra en oscuro y Clara en claro, sin sobrescribir la preferencia
+ *   de día/noche guardada.
  *
  * Vivir fuera de React permite aplicar la preferencia antes del primer render
  * y compartirla entre el menú, la barra de herramientas y el arranque. Sin
@@ -13,7 +14,7 @@
  */
 
 export type Mode = 'dark' | 'light';
-export type StyleMode = 'clasico' | 'moderno' | 'neon';
+export type StyleMode = 'clasico' | 'moderno' | 'neon' | 'clara';
 
 export const MODE_KEY = 'simuelectro:mode';
 export const STYLE_KEY = 'simuelectro:estilo';
@@ -24,7 +25,7 @@ export function parseMode(raw: string | null): Mode {
 }
 
 export function parseStyle(raw: string | null): StyleMode {
-  return raw === 'moderno' || raw === 'neon' ? raw : 'clasico';
+  return raw === 'moderno' || raw === 'neon' || raw === 'clara' ? raw : 'clasico';
 }
 
 function read(key: string): string | null {
@@ -83,7 +84,10 @@ export function wireWidthForStyle(style: StyleMode): 'fino' | 'normal' {
  */
 export function applyAppearance(mode: Mode, style: StyleMode): void {
   const root = document.documentElement;
-  root.classList.toggle('dark', mode === 'dark' || style === 'neon');
+  // Neon y Clara fijan su luminosidad sin sobrescribir el modo guardado.
+  const dark = style === 'neon' ? true : style === 'clara' ? false : mode === 'dark';
+  root.classList.toggle('dark', dark);
   root.classList.toggle('moderno', style === 'moderno');
   root.classList.toggle('neon', style === 'neon');
+  root.classList.toggle('clara', style === 'clara');
 }

@@ -13,7 +13,11 @@
         const root = document.documentElement;
         root.classList.toggle('moderno', style === 'moderno');
         root.classList.toggle('neon', style === 'neon');
-        root.classList.toggle('dark', style === 'neon' || localStorage.getItem('simuelectro:mode') !== 'light');
+        root.classList.toggle('clara', style === 'clara');
+        root.classList.toggle(
+          'dark',
+          style === 'neon' || (style !== 'clara' && localStorage.getItem('simuelectro:mode') !== 'light'),
+        );
       } catch {}
     </script>
   </head>
