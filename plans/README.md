@@ -15,6 +15,7 @@ Generated from the read-only Electro-Simulador audit on 2026-11-21. Execute in o
 | [008](008-route-app-simulation-through-engine-execute.md) | Make App simulation use the versioned engine port | P1 | M | — | DONE |
 | [009](009-recover-executor-and-add-opt-in-rust-adapter.md) | Recover stalled executors and add an opt-in Rust adapter | P1 | M | 008; 007 for Cuts 2–3 | DONE |
 | [010](010-coordinate-open-document-simulation.md) | Coordinate simulation across open documents | P1 | L | 008; 009 | TODO |
+| [011](011-optional-simulation-panels.md) | Add optional simulation panels to the active schematic | P2 | L | 008; 009 (independent of 010) | TODO |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJECTED (with one-line rationale).
 
