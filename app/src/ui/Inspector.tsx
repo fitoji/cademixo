@@ -5,6 +5,8 @@ import {
   InfoIcon,
   KeyboardIcon,
   MousePointerClickIcon,
+  PinIcon,
+  PinOffIcon,
   RotateCwIcon,
   StarIcon,
   Trash2Icon,
@@ -82,6 +84,14 @@ interface Props {
   /** Sólo los aparatos accionables pueden tener atajo. */
   canAssignShortcut?: boolean;
   onAssignShortcut: (keys: string | null) => void;
+  /**
+   * Control fijable de la selección actual, con su rótulo ya desambiguado. Es
+   * `null` cuando la selección no es un único mando que se accione solo
+   * (protección, auxiliar ligado a una, cable o multi-selección).
+   */
+  pinCandidate?: { label: string; pinned: boolean } | null;
+  /** Fijar o soltar ese control en el panel del borde. No edita el dibujo. */
+  onTogglePin?: () => void;
 }
 
 export function Inspector(props: Props): JSX.Element {
@@ -422,6 +432,8 @@ function Single({
   componentShortcut,
   canAssignShortcut = false,
   onAssignShortcut,
+  pinCandidate = null,
+  onTogglePin,
 }: Props & { rec: CadeRecordModel; vertexBlock: JSX.Element | null }): JSX.Element {
   const [draft, setDraft] = useState(rec.designator);
   const [cableDraft, setCableDraft] = useState(String(cableNumberOf(rec)));
@@ -710,6 +722,40 @@ function Single({
             >
               <StarIcon className={favorite ? 'fill-current text-[var(--tone-senalizacion)]' : 'text-muted-foreground'} />
             </Button>
+            {/* Fijar tampoco edita el dibujo: la lista vive en la App y se
+                vacía cuando el documento cambia, así que se puede fijar
+                también con la simulación en marcha. */}
+            {pinCandidate && onTogglePin && (
+              <Button
+                variant="outline"
+                size="sm"
+                data-slot="pin-control"
+                aria-pressed={pinCandidate.pinned}
+                aria-label={
+                  pinCandidate.pinned
+                    ? `Soltar control ${pinCandidate.label}`
+                    : `Fijar control ${pinCandidate.label}`
+                }
+                title={
+                  pinCandidate.pinned
+                    ? 'Quitar del panel Controles fijados'
+                    : 'Accionarlo desde el panel Controles fijados'
+                }
+                onClick={onTogglePin}
+                onKeyDown={(event) => {
+                  // La tecla del botón enfocado es del botón: si el aparato
+                  // tiene Enter como atajo, no se acciona por segunda vez.
+                  if (event.key === ' ' || event.key === 'Enter') event.stopPropagation();
+                }}
+              >
+                {pinCandidate.pinned ? (
+                  <PinOffIcon data-icon="inline-start" />
+                ) : (
+                  <PinIcon data-icon="inline-start" />
+                )}
+                {pinCandidate.pinned ? 'Soltar' : 'Fijar'}
+              </Button>
+            )}
           </div>
 
           {deg > 0 && (

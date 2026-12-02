@@ -75,7 +75,7 @@ import { buildNetwork, validate } from '../editor/network.ts';
 import type { Network } from '../editor/network.ts';
 import { parseTitleBlock } from '../model/title-block.ts';
 import { DEFAULT_VISIBLE_ROWS, titleBlockLayout } from '../model/title-block-layout.ts';
-import { apparatusKey, boundsOf, roundTrips } from '../model/project.ts';
+import { apparatusKey, boundsOf, roundTrips, type CadeRecordModel } from '../model/project.ts';
 import type { OrientationAction } from '../model/orientation.ts';
 import {
   SIMULATION_TICK_MS,
@@ -118,6 +118,18 @@ import {
 import { isApplePlatform, isTypingTarget, ownsSpaceKey, useShortcut, useShortcutHint } from './shortcuts.ts';
 import { getBindings, keyEventToKeys, subscribeBindings } from './shortcut-bindings.ts';
 import { SimulationEventPanel } from './SimulationEventPanel.tsx';
+import { VirtualControlsPanel } from './VirtualControlsPanel.tsx';
+import {
+  PIN_REJECTION_TEXT,
+  controlStateText,
+  pinOf,
+  pinRejection,
+  pinnedLabel,
+  resolvePinned,
+  sameControl,
+  type PinnedControl,
+  type PinnedControlItem,
+} from './pinned-controls.ts';
 import {
   beginLog,
   emptyLog,
@@ -367,6 +379,16 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   const eventLogToken = useRef(0);
   /** Aparatos señalados con «Ir» desde el registro: marca neutra, no selección. */
   const [locate, setLocate] = useState<{ ids: number[] } | null>(null);
+  /**
+   * Controles fijados: mandos del borde para no volver a buscarlos en el
+   * esquema. Viven en la App —nunca en el archivo ni en el almacenamiento— para
+   * este documento abierto y **esta revisión** del dibujo: `revision` guarda el
+   * texto comprometido al fijar y una sola edición la invalida (efecto abajo).
+   */
+  const [pinnedBoard, setPinnedBoard] = useState<{ revision: string | null; items: PinnedControl[] }>({
+    revision: null,
+    items: [],
+  });
   /** Fallo eléctrico detectado en el paso actual: abre el diálogo y para la simulación. */
   const [faultDialog, setFaultDialog] = useState<SimulationFault | null>(null);
   /**
@@ -1226,6 +1248,37 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   }, [snapshot, pressedRecords]);
 
   /**
+   * Filas del panel de controles fijados: cada fijado resuelto contra los
+   * registros comprometidos de ESTE dibujo. La guardia se repite al accionar,
+   * así que una fila que perdió su aparato o su elegibilidad lo dice con
+   * palabras en vez de ofrecer un botón que no hace nada.
+   */
+  const pinnedItems = useMemo<PinnedControlItem[]>(() => {
+    if (!project || !state) return [];
+    const records = project.records;
+    const accionados = new Set(pressedRecords);
+    return pinnedBoard.items.map((pin) => {
+      const resolved = resolvePinned(records, pin);
+      if (!resolved.ok) {
+        return {
+          pin,
+          label: `Registro ${pin.recordId}`,
+          state: '',
+          usable: false,
+          reason: PIN_REJECTION_TEXT[resolved.reason],
+        };
+      }
+      return {
+        pin,
+        label: pinnedLabel(records, resolved.record),
+        state: controlStateText(resolved.record, { running, pressed: accionados, positions }),
+        usable: running && pinnedBoard.revision === state.text,
+        reason: null,
+      };
+    });
+  }, [project, state, pinnedBoard, pressedRecords, running, positions]);
+
+  /**
    * Un paso de simulación: el estado del solver más los temporizadores que ya
    * cumplieron el retardo. Ese segundo dato vivía en un ref que se escribía en
    * pleno render y sólo lo leía `visualStates`; ahora viaja con el paso, así el
@@ -1453,6 +1506,20 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     setHighlight(null);
     // La marca de «Ir» señala un punto de la revisión anterior.
     setLocate(null);
+  }, [state?.text]);
+
+  /**
+   * Un cambio comprometido del dibujo invalida los controles fijados: editar,
+   * deshacer, rehacer, abrir y reemplazar el documento cambian `state.text`.
+   * La comparación es por el texto (no por el `EditorState`, el preview de
+   * arrastre ni el nombre del archivo): mover la selección o la paleta no
+   * vacía nada, y en cambio un id reusado o un designador repetido sí. La lista
+   * no se rearma sola al deshacer: se vuelve a fijar a mano.
+   */
+  useEffect(() => {
+    setPinnedBoard((prev) =>
+      prev.items.length === 0 || prev.revision === state?.text ? prev : { revision: null, items: [] },
+    );
   }, [state?.text]);
 
   /**
@@ -1732,6 +1799,23 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     return { designator, keys: componentShortcuts.bindings[designator] ?? null };
   }, [selectedRecords, componentShortcuts]);
 
+  /**
+   * Control fijable de la selección: un único componente que se accione solo y
+   * que la guardia acepte. Un cable, una protección, el auxiliar de una
+   * protección o una multi-selección no ofrecen la acción.
+   */
+  const pinSelection = useMemo(() => {
+    if (!project || selectedRecords.length !== 1) return null;
+    const rec = selectedRecords[0]!;
+    if (pinRejection(project.records, rec) !== null) return null;
+    const pin = pinOf(rec);
+    return {
+      record: rec,
+      label: pinnedLabel(project.records, rec),
+      pinned: pinnedBoard.items.some((item) => sameControl(item, pin)),
+    };
+  }, [project, selectedRecords, pinnedBoard.items]);
+
   const assignComponentShortcut = useCallback(
     (keys: string | null): void => {
       if (!shortcutTarget) return;
@@ -1834,6 +1918,55 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     },
     [state, protectionStates, strikeMomentary],
   );
+
+  /**
+   * Fijar o soltar el control seleccionado. **No** acciona: fijar es armar el
+   * panel del borde, y la vida de ese fijado es la revisión actual del dibujo.
+   */
+  const togglePinnedControl = useCallback(
+    (rec: CadeRecordModel): void => {
+      if (!state) return;
+      const records = projectOf(state).records;
+      if (pinRejection(records, rec) !== null) return;
+      const text = state.text;
+      const pin = pinOf(rec);
+      setPinnedBoard((prev) => {
+        const exists = prev.items.some((item) => sameControl(item, pin));
+        return {
+          revision: text,
+          items: exists
+            ? prev.items.filter((item) => !sameControl(item, pin))
+            : [...prev.items, pin],
+        };
+      });
+    },
+    [state],
+  );
+
+  /**
+   * Accionar un control fijado: la misma puerta que el clic en el lienzo y el
+   * atajo del componente (`activateRecord`), una sola vez. Antes se verifica
+   * que sea el mismo documento y la misma revisión, que la corrida esté viva y
+   * que el fijado siga resolviendo a un único registro elegible.
+   */
+  const usePinnedControl = useCallback(
+    (pin: PinnedControl): void => {
+      if (!state || !running) return;
+      if (pinnedBoard.revision !== state.text) return;
+      const resolved = resolvePinned(projectOf(state).records, pin);
+      if (!resolved.ok) return;
+      activateRecord(resolved.record.id);
+    },
+    [state, running, pinnedBoard.revision, activateRecord],
+  );
+
+  /** Soltar un control del panel: no toca la corrida ni el dibujo. */
+  const unpinControl = useCallback((pin: PinnedControl): void => {
+    setPinnedBoard((prev) => ({
+      ...prev,
+      items: prev.items.filter((item) => !sameControl(item, pin)),
+    }));
+  }, []);
 
   // Atajos por componente: sólo con la simulación activa, y reutilizando
   // `activateRecord` para que pulsador, conmutador y protección se comporten
@@ -2400,6 +2533,12 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
                       >
                         Registro de simulación
                       </MenubarCheckboxItem>
+                      <MenubarCheckboxItem
+                        checked={settings.controlesFijados}
+                        onCheckedChange={(checked) => setSettings({ controlesFijados: checked === true })}
+                      >
+                        Controles fijados
+                      </MenubarCheckboxItem>
                     </MenubarSubContent>
                   </MenubarSub>
                 </MenubarGroup>
@@ -2712,17 +2851,32 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
           </Resizable>
 
           {/* Borde del área de trabajo, en el layout: una franja debajo del
-              diagrama, sin capa modal ni trampa de foco. */}
-          {settings.registroSimulacion && (
-            <SimulationEventPanel
-              log={eventLog}
-              canLocate={puedeUbicar}
-              onClose={() => {
-                setSettings({ registroSimulacion: false });
-                setLocate(null);
-              }}
-              onLocate={irAEvento}
-            />
+              diagrama, sin capa modal ni trampa de foco. Los dos paneles
+              comparten un único host, que no existe si los dos están
+              ocultos. */}
+          {(settings.registroSimulacion || settings.controlesFijados) && (
+            <div className="flex shrink-0 flex-col">
+              {settings.registroSimulacion && (
+                <SimulationEventPanel
+                  log={eventLog}
+                  canLocate={puedeUbicar}
+                  onClose={() => {
+                    setSettings({ registroSimulacion: false });
+                    setLocate(null);
+                  }}
+                  onLocate={irAEvento}
+                />
+              )}
+              {settings.controlesFijados && (
+                <VirtualControlsPanel
+                  items={pinnedItems}
+                  running={running}
+                  onClose={() => setSettings({ controlesFijados: false })}
+                  onUse={usePinnedControl}
+                  onUnpin={unpinControl}
+                />
+              )}
+            </div>
           )}
 
           <ComponentInsertionBar
@@ -2815,6 +2969,10 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
             componentShortcut={shortcutTarget?.keys ?? null}
             canAssignShortcut={shortcutTarget !== null}
             onAssignShortcut={assignComponentShortcut}
+            pinCandidate={
+              pinSelection ? { label: pinSelection.label, pinned: pinSelection.pinned } : null
+            }
+            onTogglePin={pinSelection ? () => togglePinnedControl(pinSelection.record) : undefined}
           />
         </SheetContent>
       </Sheet>
