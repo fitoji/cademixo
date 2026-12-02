@@ -533,12 +533,23 @@ export function baseBoxOf(rec: CadeRecordModel): { x: number; y: number; w: numb
   return { x: declared.x, y: declared.y, w: size.w, h: size.h };
 }
 
+/**
+ * Origen del registro en coordenadas de hoja. El bloque 10501 (`Simu`) usa el
+ * layout extendido: x/y están en `geometry[9..10]`, un slot después que en un
+ * componente normal (ver `boxOf`).
+ */
+export function originOf(rec: CadeRecordModel): { x: number; y: number } {
+  return {
+    x: rec.geometry[rec.code === 10501 ? 9 : GEOMETRY.x] ?? 0,
+    y: rec.geometry[rec.code === 10501 ? 10 : GEOMETRY.y] ?? 0,
+  };
+}
+
 /** Caja declarada del registro (`geometry[8..9]` + `geometry[14..15]`). */
 function declaredBoxOf(rec: CadeRecordModel): { x: number; y: number; w: number; h: number } | null {
   const box = boxOf(rec);
   if (!box) return null;
-  const x = rec.geometry[rec.code === 10501 ? 9 : GEOMETRY.x]!;
-  const y = rec.geometry[rec.code === 10501 ? 10 : GEOMETRY.y]!;
+  const { x, y } = originOf(rec);
   return { x, y, w: box.width, h: box.height };
 }
 
