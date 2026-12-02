@@ -24,19 +24,48 @@ test('la caja de impacto cubre todo el bloque dibujado de cada componente', asyn
 
   const groups = await canvas.evaluate((svg): Group[] => {
     const boxOf = (rect: DOMRect) => ({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom });
+    /**
+     * Envolvente de la tinta que dibuja un trazo, en píxeles de pantalla.
+     *
+     * `getBoundingClientRect()` no sirve para las formas con una rotación CSS
+     * —la cuchilla móvil de los contactos abiertos—: ahí Chrome devuelve la caja
+     * sin transformar ya transformada, que envuelve muchísimo más que el trazo y
+     * hace que un componente correcto parezca salirse de su caja de impacto. La
+     * geometría se recorre con `getPointAtLength` y se lleva a pantalla con la
+     * matriz del propio elemento, que incluye su rotación.
+     */
+    const inkBoxOf = (path: SVGPathElement) => {
+      const matrix = path.getScreenCTM();
+      if (!matrix) return null;
+      const length = path.getTotalLength();
+      // Paso de 0,05 unidades del archivo: el error de muestreo queda muy por
+      // debajo de la tolerancia con la que se comparan las cajas.
+      const steps = Math.max(2, Math.min(400, Math.ceil(length / 0.05)));
+      const box = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+      for (let step = 0; step <= steps; step += 1) {
+        const point = path.getPointAtLength((length * step) / steps);
+        const x = matrix.a * point.x + matrix.c * point.y + matrix.e;
+        const y = matrix.b * point.x + matrix.d * point.y + matrix.f;
+        box.left = Math.min(box.left, x);
+        box.top = Math.min(box.top, y);
+        box.right = Math.max(box.right, x);
+        box.bottom = Math.max(box.bottom, y);
+      }
+      return Number.isFinite(box.left) ? box : null;
+    };
     return Array.from(svg.querySelectorAll<SVGGElement>('g[data-id]')).map((group) => {
       const hitbox = group.querySelector<SVGRectElement>('rect.hitbox');
-      const strokes = Array.from(group.querySelectorAll('path'))
-        .map((path) => path.getBoundingClientRect())
-        .filter((rect) => rect.width > 0 && rect.height > 0);
+      const strokes = Array.from(group.querySelectorAll<SVGPathElement>('path'))
+        .map(inkBoxOf)
+        .filter((box) => box !== null);
       const ink =
         strokes.length === 0
           ? null
           : {
-              left: Math.min(...strokes.map((rect) => rect.left)),
-              top: Math.min(...strokes.map((rect) => rect.top)),
-              right: Math.max(...strokes.map((rect) => rect.right)),
-              bottom: Math.max(...strokes.map((rect) => rect.bottom)),
+              left: Math.min(...strokes.map((box) => box.left)),
+              top: Math.min(...strokes.map((box) => box.top)),
+              right: Math.max(...strokes.map((box) => box.right)),
+              bottom: Math.max(...strokes.map((box) => box.bottom)),
             };
       return {
         id: group.getAttribute('data-id') ?? '',

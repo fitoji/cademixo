@@ -44,6 +44,9 @@ type DragTarget = { component: import('@playwright/test').Locator; x: number; y:
 async function findDraggableComponent(page: import('@playwright/test').Page): Promise<DragTarget> {
   const canvas = page.getByRole('application', { name: /Lienzo del esquema/ });
   const components = canvas.locator('g[data-id]');
+  // El dibujo llega del archivo de muestra por `fetch`: sin registros no hay
+  // nada que arrastrar y la búsqueda terminaría antes de tiempo.
+  await expect.poll(async () => components.count()).toBeGreaterThan(0);
   const total = await components.count();
   const viewport = page.viewportSize();
 
@@ -166,7 +169,7 @@ test.beforeEach(async ({ page }) => {
 test('starts with the first sample loaded', async ({ page }) => {
   await page.goto('/');
 
-  await expect(page.locator('footer').getByText('arranque-paro-motor-3f.cad')).toBeVisible();
+  await expect(page.locator('footer').getByText('motor_con_inversion_giro.cad')).toBeVisible();
   await expect(page.getByRole('application', { name: /Lienzo del esquema/ })).toBeVisible();
 });
 
@@ -209,7 +212,7 @@ test('saving successfully before opening through the file input downloads the di
   await page.locator('input[type="file"]').setInputFiles(fixture);
   const download = await downloadPromise;
 
-  expect(download.suggestedFilename()).toBe('arranque-paro-motor-3f.cad');
+  expect(download.suggestedFilename()).toBe('motor_con_inversion_giro.cad');
   await expect(page.locator('footer').getByText('ej0def.cad')).toBeVisible();
   expect(await getDocumentSnapshot(page)).not.toEqual(before);
   expect((await getOpenGuardState(page)).calls).toBe(1);
@@ -631,10 +634,15 @@ test('el zoom flotante del moderno mueve la escala del lienzo', async ({ page })
   await page.getByRole('button', { name: 'Alejar' }).click();
   await expect.poll(() => zoom.innerText()).toBe(original);
 
-  // Las pistas dejaron de ser una barra fija: se piden desde el dock.
-  await expect(page.locator('div.bottom-14')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Atajos del lienzo' }).click();
-  await expect(page.locator('div.bottom-14')).toHaveCount(1);
+  // Las pistas dejaron de ser una barra fija: se piden desde el dock, que abre
+  // el diálogo con los atajos y los gestos del lienzo.
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Atajos y gestos' }).click();
+  const atajos = page.getByRole('dialog');
+  await expect(atajos).toBeVisible();
+  await expect(atajos.getByRole('heading', { name: 'Atajos de teclado' })).toBeVisible();
+  // Los gestos del lienzo siguen ahí, en su propia sección.
+  await expect(atajos.getByText('Desplazar el plano')).toBeVisible();
 });
 
 test('el inspector recuerda qué secciones plegaste', async ({ page }) => {

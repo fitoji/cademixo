@@ -161,14 +161,16 @@ test('la barra flotante no tapa los controles del lienzo', async ({ page }) => {
     );
   };
 
-  for (const name of ['Alejar', 'Acercar', 'Atajos del lienzo']) {
+  for (const name of ['Alejar', 'Acercar', 'Atajos y gestos']) {
     expect(overlaps(await page.getByRole('button', { name }).boundingBox())).toBe(false);
   }
 
+  // Con la lista abierta la barra cambia de alto: el dock de comandos entero
+  // —no sólo sus botones— sigue libre debajo.
   await canvas.focus();
   await page.keyboard.type('motor');
-  await page.getByRole('button', { name: 'Atajos del lienzo' }).click();
-  expect(overlaps(await page.locator('div.bottom-14').boundingBox())).toBe(false);
+  await expect(page.getByRole('listbox')).toBeVisible();
+  expect(overlaps(await page.locator('.canvas-command-dock').boundingBox())).toBe(false);
 
   const prompt = page
     .locator('[data-component-insertion-bar] > div:not([inert]) > span')
