@@ -89,7 +89,16 @@ export interface MotorBody {
   r: number;
 }
 
+// Tinta estática de la escena 10501, muestreada en cej-fresh.png. No indica
+// tensión ni presión calculadas. Los visores sin tema usan los colores de CADe.
+export const SHAPE_INKS = {
+  'air-light': '#96d0ff',
+  'air-blue': '#0000ff',
+  'air-sensor': '#ff0000',
+} as const;
+
 export interface Shape {
+  ink?: keyof typeof SHAPE_INKS;
   d: string;
   fill?: boolean;
   /** trazo fino para detalles (ejes, marcas) */
@@ -1679,8 +1688,8 @@ const switchNANC: SymbolDef = {
 /**
  * Bloque «Simu» (código 10501): simulador del circuito en CADe. No es un
  * config sin dibujo: en `inversion-giro-cej.cade` trae bornes de E/S
- * (`-S3`, `-S4`, `EV1`, `EV2`, ...) y CADe lo dibuja como una caja rotulada.
- * La caja y el rótulo salen del propio registro; no se inventa su contenido.
+ * y dimensiones. La escena neumática está en el dibujo de CADe; sus piezas
+ * no son registros de componentes separados en el archivo.
  */
 const simuBlock: SymbolDef = {
   code: 10501,
@@ -1689,7 +1698,53 @@ const simuBlock: SymbolDef = {
   pins: genericPins(['10', '10', '-S33', '-S44', '-S3', '-S4', 'EV1']),
   anchor: 'origin',
   shapes(w, h) {
-    return [{ d: rect(0.5, 0.5, w - 1, h - 1) }];
+    // Tinta del 10501 de inversion-giro-cej, relativa a la caja 69×57.
+    // Los conductos son trazos del símbolo: no son cables ni bornes del plano.
+    type Point = readonly [number, number];
+    const path = (...points: Point[]): Shape => ({
+      d: points.map(([x, y], i) => `${i ? 'L' : 'M'}${Math.round(x * w / 69 * 100) / 100} ${Math.round(y * h / 57 * 100) / 100}`).join(''),
+    });
+    const box = (x: number, y: number, dx: number, dy: number) =>
+      path([x, y], [x + dx, y], [x + dx, y + dy], [x, y + dy], [x, y]);
+    const ink = (role: keyof typeof SHAPE_INKS, shape: Shape): Shape => ({ ...shape, ink: role });
+    const regulator = (x: number): Shape[] => [
+      box(x, 18, 9, 9),
+      path([x+3,19], [x+7,19], [x+7,21.75]),
+      path([x+3,26], [x+7,26], [x+7,23.75]),
+      path([x+6,22.5], [x+7,21.75], [x+8,22.5], [x+7,23.75], [x+6,22.5]),
+      path([x+2.25,19.5], [x+2.75,22.75], [x+2.25,25.25]),
+      path([x+3.5,19.5], [x+3.25,22.75], [x+3.5,25]),
+      path([x+1,25], [x+5,20], [x+4.75,21.5], [x+3.75,20.5], [x+5,20]),
+    ];
+    return [
+      // Cilindro, émbolo y vástago. La pared derecha se abre al vástago.
+      path([36,4.5], [36,0], [0,0], [0,12], [36,12], [36,7.25]),
+      path([6,0], [6,12]), path([9,0], [9,12]),
+      path([9,4.5], [37,4.5], [37,7.25], [9,7.25]),
+      path([37,4.5], [39,4], [42,4], [44,4.5], [44,7.25], [42,8], [39,8], [37,7.25]),
+      path([39,4], [39,8]), path([42,4], [42,8]),
+      ink('air-sensor', box(39,-3,3,3)), ink('air-sensor', box(40,0,1,1)),
+      { ink: 'air-sensor', d: circle(40.5*w/69, 2.25*h/57, 0.55*Math.min(w/69,h/57)) },
+      { ink: 'air-sensor', d: circle(40.5*w/69, 2.25*h/57, 1.25*Math.min(w/69,h/57)) },
+      path([2,12], [3,10], [4,12]), path([32,12], [33,10], [34,12]),
+      ...regulator(0), ...regulator(30),
+      ink('air-light', path([3,12], [3,33], [16,33], [16,39])),
+      ink('air-blue', path([33,12], [33,33], [20,33], [20,39])),
+      // Distribuidora 5/2, bobinas y conexiones internas dibujadas por CADe.
+      box(9,39,12,6), path([15,39], [15,45]),
+      box(5,40.75,4,2.25), path([6,43], [8,40.75]),
+      box(21,40.75,4,2.25), path([22,43], [24,40.75]),
+      path([12,45], [10,39], [9.6,40.25], [10.6,40], [10,39]),
+      path([14,39], [14,45], [13.4,44], [14.6,44], [14,45]),
+      path([16,39], [16,45], [15.4,44], [16.6,44], [16,45]),
+      path([18,45], [20,39], [19,40], [20,40.25], [20,39]),
+      path([10,45], [10,44]), path([9.25,44], [10.75,44]),
+      path([20,45], [20,44]), path([19.25,44], [20.75,44]),
+      ink('air-light', path([16,45], [16,48])), ink('air-light', path([20,45], [20,48])), ink('air-blue', path([18,45], [18,51])),
+      path([15,48], [17,48], [16,50], [15,48]),
+      path([19,48], [21,48], [20,50], [19,48]),
+      path([18,51], [20,54], [16,54], [18,51]),
+    ];
   },
   labels(w, h) {
     return [{ x: w / 2, y: h / 2, value: 'Simu', size: Math.min(w, h) * 0.16, anchor: 'middle' }];

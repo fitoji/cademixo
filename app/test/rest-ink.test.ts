@@ -91,7 +91,8 @@ test('el dibujo en reposo de los 228 códigos es el calibrado', () => {
     // Regenerada al añadir el cuadro de disparo del segundo polo del 6002,
     // medido en PR1 (refOnly 65 -> 50, overlap 151 -> 171, stray 0). El 6001
     // conserva el cuadro sólo en el primer polo (`test01.png`).
-    '85ae445eb546c32234073cf8bbfa96324edb6f8d95ad3599fd43cd4a2a9684f4',
+    // Escena neumática estática del 10501: único código modificado.
+    '08a268e6c71229ac2f528e103d997b657b8706542de7fd3ff1e5bc848e2e1c2c',
     `la tinta en reposo cambió (huella ${hash}): el dibujo sin simular ya no es el calibrado`,
   );
 });
