@@ -346,6 +346,9 @@
   --border: oklch(0.34 0.05 220);
   --input: oklch(0.52 0.04 230);
   --ring: var(--primary);
+  --phase-1: #00e9fc;
+  --phase-2: #ff10d7;
+  --phase-3: #fadf27;
   --neon-glow: 0 0 18px -4px color-mix(in oklab, var(--primary) 60%, transparent);
   scrollbar-color: var(--input) transparent;
   caret-color: var(--primary);
@@ -372,6 +375,9 @@
   --border: #dfdedb;
   --input: #dfdedb;
   --ring: #ea0413;
+  --phase-1: #0891b2;
+  --phase-2: #c026d3;
+  --phase-3: #a16207;
 }
 
 :root.neon ::selection {

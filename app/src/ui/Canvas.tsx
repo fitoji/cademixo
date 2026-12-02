@@ -31,6 +31,7 @@ import { WIRE_CORNER_TOL, wireCornerPaths, type WireSegment } from './wire-corne
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useShortcutHint } from './shortcuts.ts';
 import { getBindings, subscribeBindings } from './shortcut-bindings.ts';
+import type { PhaseTag } from '../sim/phase.ts';
 import { TitleBlockLayer } from './TitleBlockLayer.tsx';
 import type { SheetLayout } from '../model/title-block-layout.ts';
 
@@ -107,6 +108,8 @@ interface Props {
    */
   floatingChrome: boolean;
   radialDock?: boolean;
+  /** Fase por cable (L1/L2/L3) para Neon y Clara; `null` no pinta fases. */
+  phaseByWire?: ReadonlyMap<number, PhaseTag> | null;
 }
 
 const MIN_K = 0.25;
@@ -185,6 +188,7 @@ export function Canvas(props: Props): JSX.Element {
     onShortcuts,
     floatingChrome,
     radialDock = false,
+    phaseByWire = null,
   } = props;
 
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -1039,6 +1043,7 @@ export function Canvas(props: Props): JSX.Element {
             cursorPin={cursorPin}
             network={network}
             zoom={view.k}
+            phaseByWire={phaseByWire}
           />
           <SnapLayer snapMark={snapMark} />
           <TopLayer
@@ -1234,6 +1239,7 @@ interface SceneProps {
   cursorPin: PinRef | null;
   network: Network;
   zoom: number;
+  phaseByWire?: ReadonlyMap<number, PhaseTag> | null;
 }
 
 /**
@@ -1265,6 +1271,7 @@ function SceneView({
   cursorPin,
   network,
   zoom,
+  phaseByWire = null,
 }: SceneProps): JSX.Element {
   return (
     <>
@@ -1290,6 +1297,7 @@ function SceneView({
                   live={liveWires.has(rec.id)}
                   reverse={reversedWires?.has(rec.id) ?? false}
                   tone={conductorToneOf(rec.code)}
+                  phase={phaseByWire?.get(rec.id)}
                   path={wirePaths?.get(rec.id)}
                   points={dragDelta?.wires.get(rec.id)}
                 />
@@ -1598,6 +1606,7 @@ function WireView({
   live,
   reverse,
   tone,
+  phase,
   path,
   points,
 }: {
@@ -1606,6 +1615,8 @@ function WireView({
   live: boolean;
   reverse?: boolean;
   tone: ConductorTone;
+  /** Fase de la red del cable; sólo se pinta en Neon y Clara por CSS. */
+  phase?: PhaseTag;
   /** Camino con esquinas redondeadas; ausente en el estilo clásico. */
   path?: string;
   /** Extremos del preview de movimiento; mandan sobre `path`. */
@@ -1630,6 +1641,7 @@ function WireView({
     <path
       data-id={rec.id}
       data-wire={rec.id}
+      data-phase={phase === '1' || phase === '2' || phase === '3' ? phase : undefined}
       className={cls.join(' ')}
       d={points ? `M${pts.x1} ${pts.y1}L${pts.x2} ${pts.y2}` : (path ?? `M${pts.x1} ${pts.y1}L${pts.x2} ${pts.y2}`)}
     />

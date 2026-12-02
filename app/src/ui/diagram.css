@@ -341,6 +341,23 @@
 }
 
 /*
+ * Fases trifásicas: sólo Neon y Clara. Cada fase de alimentación toma su color;
+ * neutro y tierra conservan el color del tipo de conductor, y durante la
+ * simulación manda `.wire.live` (`:not(.live)`).
+ */
+:root:is(.neon, .clara) .wire[data-phase='1']:not(.live) {
+  stroke: var(--phase-1);
+}
+
+:root:is(.neon, .clara) .wire[data-phase='2']:not(.live) {
+  stroke: var(--phase-2);
+}
+
+:root:is(.neon, .clara) .wire[data-phase='3']:not(.live) {
+  stroke: var(--phase-3);
+}
+
+/*
  * Simulación: el conductor con tensión se pinta con la tinta de energizado y
  * con guiones que corren, para que se lea el sentido de la corriente.
  */

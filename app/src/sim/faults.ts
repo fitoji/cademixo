@@ -13,8 +13,9 @@
  * `circuitFrom()` devuelva `null` (`live === ret`) y aun así debe avisar.
  */
 
-import type { NetNode } from '../editor/network.ts';
-import type { Netlist } from './netlist.ts';
+import type { NetNode, Network } from '../editor/network.ts';
+import { buildNetlist, type DeviceKind, type Netlist } from './netlist.ts';
+import type { CadeRecordModel } from '../model/project.ts';
 import type { SimState } from './solver.ts';
 import { phaseConflict, type PhaseConflict, type PhaseTag } from './phase.ts';
 
@@ -404,3 +405,120 @@ export function detectFaults(netlist: Netlist, state: Pick<SimState, 'closed'>):
     shortNode: locateCableShort(netlist, state, tags),
   };
 }
+
+/**
+ * Etiqueta de fase por red, propagada desde los símbolos de alimentación por las
+ * uniones de cables (el mismo criterio que usa el detector de cortos). Una red
+ * que recibe dos etiquetas distintas es un corto: no se pinta.
+ */
+export function phasesByNet(netlist: Netlist): Map<number, PhaseTag> {
+  const uf = new UnionFind();
+  for (const net of netlist.sizes.keys()) uf.add(net);
+  for (const nets of netlist.recordNets.values()) {
+    if (nets.length >= 2) uf.union(nets[0]!, nets[1]!);
+  }
+
+  /** Etiquetas por componente conexo; más de una distinta = corto, no se pinta. */
+  const tags = new Map<number, Set<PhaseTag>>();
+  const addTag = (net: number, tag: PhaseTag): void => {
+    const root = uf.find(net);
+    const set = tags.get(root) ?? new Set<PhaseTag>();
+    set.add(tag);
+    tags.set(root, set);
+  };
+  for (const { net, tag } of supplyTags(netlist)) addTag(net, tag);
+
+  /**
+   * Une dos redes sólo si no quedan dos fases distintas en el mismo componente:
+   * en una inversión de giro la borna del motor puede ser L1 o L3, y pintarla
+   * mentiría. Se conserva el primer camino (fusibles y térmicos primero).
+   */
+  const merge = (a: number, b: number): void => {
+    const ra = uf.find(a);
+    const rb = uf.find(b);
+    if (ra === rb) return;
+    const ta = tags.get(ra);
+    const tb = tags.get(rb);
+    if (ta !== undefined && tb !== undefined) {
+      for (const x of ta) for (const y of tb) if (x !== y) return;
+    }
+    uf.union(ra, rb);
+    const root = uf.find(ra);
+    const other = root === ra ? rb : ra;
+    const merged = new Set<PhaseTag>([...(ta ?? []), ...(tb ?? [])]);
+    if (merged.size > 0) tags.set(root, merged);
+    else tags.delete(root);
+    if (other !== root) tags.delete(other);
+  };
+
+  const seriesKinds: ReadonlySet<DeviceKind> = new Set(['fuse', 'thermal', 'terminal']);
+  const candidates = netlist.devices
+    .filter((device) => SUPPLY_TAGS[device.code] === undefined)
+    .filter(
+      (device) =>
+        seriesKinds.has(device.kind) ||
+        // Contactores de potencia (tres polos), no los auxiliares de control.
+        (device.kind === 'contact' && device.poles.length >= 3),
+    )
+    // Los pasivos son la misma línea y van primero; después los contactores.
+    .sort(
+      (a, b) =>
+        (seriesKinds.has(a.kind) ? 0 : 1) - (seriesKinds.has(b.kind) ? 0 : 1) || a.recordId - b.recordId,
+    );
+
+  for (const device of candidates) {
+    for (const [a, b] of device.poles) {
+      const na = device.nets[a];
+      const nb = device.nets[b];
+      if (na !== undefined && nb !== undefined && na >= 0 && nb >= 0) merge(na, nb);
+    }
+  }
+
+  const out = new Map<number, PhaseTag>();
+  for (const net of netlist.sizes.keys()) {
+    const set = tags.get(uf.find(net));
+    if (set !== undefined && set.size === 1) {
+      const [tag] = set;
+      if (tag !== '0') out.set(net, tag);
+    }
+  }
+  return out;
+}
+
+/** Fase por registro de cable, para pintar L1/L2/L3 en el lienzo. */
+export function phasesByWire(records: CadeRecordModel[], network?: Network): Map<number, PhaseTag> {
+  const netlist = buildNetlist(records, network);
+  const byNet = phasesByNet(netlist);
+  const out = new Map<number, PhaseTag>();
+  for (const rec of records) {
+    if (rec.kind !== 'connection') continue;
+    const nets = netlist.recordNets.get(rec.id);
+    if (nets === undefined) continue;
+    for (const net of nets) {
+      const tag = byNet.get(net);
+      if (tag !== undefined) {
+        out.set(rec.id, tag);
+        break;
+      }
+    }
+  }
+
+  // La salida de un contactor de potencia hereda la fase de SU entrada: en una
+  // inversión de giro la red del motor es compartida por los dos contactores, y
+  // el cable que sale del borne 6 debe conservar el color del borne 5.
+  for (const device of netlist.devices) {
+    if (device.kind !== 'contact' || device.poles.length < 3) continue;
+    for (const [a, b] of device.poles) {
+      const inputNet = device.nets[a];
+      const tag = inputNet === undefined ? undefined : byNet.get(inputNet);
+      if (tag !== '1' && tag !== '2' && tag !== '3') continue;
+      const node = device.pinNodes?.[b];
+      if (node === undefined || netlist.segments === undefined) continue;
+      for (const [recordId, segment] of netlist.segments) {
+        if (segment.a === node || segment.b === node) out.set(recordId, tag);
+      }
+    }
+  }
+  return out;
+}
+

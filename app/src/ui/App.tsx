@@ -129,11 +129,13 @@ import {
   groupIdsWith,
   isProtectionCode,
   linkedProtection,
+  phasesByWire,
   toSimulationFault,
   visualStatesOf,
   type CircuitSnapshot,
   type Engine,
   type ManagedExecutorFactory,
+  type PhaseTag,
   type ProtectionStates,
   type SimulationFault,
   type SimulationResult,
@@ -1123,6 +1125,15 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     networkRef.current = network;
   }, [network]);
   const findings = useMemo(() => validate(project?.records ?? [], network), [project, network]);
+  /**
+   * Fase por cable para el lienzo: sólo Neon y Clara pintan L1/L2/L3 con colores
+   * distintos. Memoizado por documento y red; los otros estilos no pagan el netlist.
+   */
+  const phaseByWire = useMemo<Map<number, PhaseTag> | null>(() => {
+    if (styleMode !== 'neon' && styleMode !== 'clara') return null;
+    if (!project) return null;
+    return phasesByWire(project.records, network);
+  }, [styleMode, project, network]);
   // El corte de la última simulación se suma a los avisos del documento con su
   // propia ubicación, para que el lienzo lo marque igual que cualquier aviso.
   const faultAviso = useMemo(
@@ -2533,6 +2544,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
                 closedContacts={closedContacts}
                 simulating={running}
                 cornerRadius={floatingChrome ? WIRE_CORNER_RADIUS : 0}
+                phaseByWire={phaseByWire}
                 highlight={highlight}
                 onZoom={setZoom}
                 onInsertVertex={onInsertVertex}

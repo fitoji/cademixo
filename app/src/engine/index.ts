@@ -33,8 +33,9 @@ export {
   type SimulationSessionOptions,
 } from './simulation-session.ts';
 export { circuitFrom } from '../sim/circuit.ts';
-export { detectFaults, isSupplyCode } from '../sim/faults.ts';
+export { detectFaults, isSupplyCode, phasesByNet, phasesByWire } from '../sim/faults.ts';
 export type { SimulationFault } from '../sim/faults.ts';
+export type { PhaseTag } from '../sim/phase.ts';
 export { isProtectionCode } from '../sim/netlist.ts';
 export {
   buildConnections,
