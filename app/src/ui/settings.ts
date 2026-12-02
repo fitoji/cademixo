@@ -10,6 +10,10 @@
  * React para que el diálogo de configuración, el lienzo, la paleta y el motor de
  * sonido compartan el valor; la UI se suscribe con `useSyncExternalStore`.
  *
+ * Los dos paneles del borde de 011 son preferencias independientes:
+ * `registroSimulacion` y `controlesFijados` no se encienden ni se apagan entre
+ * sí, y la lista de controles fijados nunca se guarda acá.
+ *
  * Sin `localStorage` disponible (tests en node, modo privado) todo cae a los
  * valores por defecto sin romper la aplicación.
  */
@@ -38,6 +42,12 @@ export type Settings = {
    * Arranca apagado y ausente/ inválido cae a apagado.
    */
   registroSimulacion: boolean;
+  /**
+   * Muestra los controles fijados en el borde del área de trabajo. Es sólo
+   * visibilidad: la lista de fijados vive en la App, no en el almacenamiento.
+   * Arranca apagado y ausente/inválido cae a apagado.
+   */
+  controlesFijados: boolean;
   /** Cues de la interfaz: abrir, guardar, errores, aparatos, colocar (S7). */
   sonidosInterfaz: boolean;
   /** Cues de la simulación: flancos de bobinas y protecciones (S7). */
@@ -80,6 +90,7 @@ export const DEFAULT_SETTINGS: Settings = {
   paneles: 'horizontal',
   autoCierre: false,
   registroSimulacion: false,
+  controlesFijados: false,
   sonidosInterfaz: true,
   sonidosSimulacion: true,
   silenciado: false,
@@ -138,6 +149,10 @@ export function parseSettings(raw: string | null): Settings {
       typeof record.registroSimulacion === 'boolean'
         ? record.registroSimulacion
         : DEFAULT_SETTINGS.registroSimulacion,
+    controlesFijados:
+      typeof record.controlesFijados === 'boolean'
+        ? record.controlesFijados
+        : DEFAULT_SETTINGS.controlesFijados,
     sonidosInterfaz:
       typeof record.sonidosInterfaz === 'boolean'
         ? record.sonidosInterfaz
@@ -164,6 +179,7 @@ export function serializeSettings(settings: Settings): string {
     paneles: settings.paneles,
     autoCierre: settings.autoCierre,
     registroSimulacion: settings.registroSimulacion,
+    controlesFijados: settings.controlesFijados,
     sonidosInterfaz: settings.sonidosInterfaz,
     sonidosSimulacion: settings.sonidosSimulacion,
     silenciado: settings.silenciado,
