@@ -626,3 +626,268 @@ test.describe('controles fijados', () => {
     await expect(fijados(page)).toContainText('S1');
   });
 });
+
+// --- Conexiones en el Inspector (011, slice 3) ----------------------------
+
+const CONEXIONES = 'Conexiones en el Inspector';
+
+/** Sección del Inspector con las conexiones del componente seleccionado. */
+const conexiones = (page: Page): Locator => page.getByRole('region', { name: CONEXIONES });
+/** El Drawer de Propiedades, que es donde vive la sección. */
+const inspector = (page: Page): Locator => page.getByRole('dialog', { name: 'Propiedades' });
+const ocultarConexiones = (page: Page): Locator =>
+  conexiones(page).getByRole('button', { name: 'Ocultar conexiones del Inspector' });
+
+/** Cierra el Inspector desde su equis, como el usuario. */
+async function cerrarInspector(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Cerrar', exact: true }).click();
+  await expect(inspector(page)).toBeHidden();
+}
+
+/**
+ * Un cable recto cuyo punto medio está realmente bajo el cursor. Se elige por
+ * geometría del propio SVG, sin selectores de producción nuevos: el lienzo
+ * prioriza el componente cuando el cable toca su tinta, así que el clic tiene
+ * que caer sobre el trazo.
+ */
+async function cableSuelto(page: Page): Promise<{ x: number; y: number }> {
+  const punto = await page.evaluate(() => {
+    const svg = document.querySelector('svg[role="application"]')!.getBoundingClientRect();
+    for (const el of document.querySelectorAll('path[data-wire]')) {
+      const d = el.getAttribute('d') ?? '';
+      if (/[AQC]/.test(d) || (d.match(/L/g) ?? []).length !== 1) continue;
+      const r = (el as SVGGraphicsElement).getBoundingClientRect();
+      const cx = r.x + r.width / 2;
+      const cy = r.y + r.height / 2;
+      if (cx < svg.left + 40 || cx > svg.right - 40 || cy < svg.top + 40 || cy > svg.bottom - 40) continue;
+      if (document.elementFromPoint(cx, cy) !== el) continue;
+      return { x: cx, y: cy };
+    }
+    return null;
+  });
+  if (!punto) throw new Error('El fixture no tiene un cable recto alcanzable');
+  return punto;
+}
+
+/** Abre la sección desde Ver → Paneles y espera el Inspector con la sección. */
+async function abrirConexiones(page: Page): Promise<void> {
+  const casilla = await casillaDePanel(page, CONEXIONES);
+  await casilla.click();
+  await expect(conexiones(page)).toBeVisible();
+}
+
+test.describe('conexiones en el inspector', () => {
+  test('arranca apagada y marcarla abre el Inspector sin cerrarlo al ocultarla', async ({ page }) => {
+    await page.goto('/');
+    await expect(conexiones(page)).toBeHidden();
+
+    const casilla = await casillaDePanel(page, CONEXIONES);
+    await expect(casilla).not.toBeChecked();
+    await casilla.click();
+
+    // Marcarla abre el Inspector en su vista de siempre: la sección vive ahí.
+    await expect(inspector(page)).toBeVisible();
+    await expect(conexiones(page)).toBeVisible();
+    // Sin selección pide un componente, con esas palabras.
+    await expect(conexiones(page)).toContainText('Selecciona un componente para ver sus conexiones');
+
+    // Ocultar la sección no cierra el Inspector.
+    await ocultarConexiones(page).click();
+    await expect(conexiones(page)).toBeHidden();
+    await expect(inspector(page)).toBeVisible();
+
+    // Y la casilla converge con el botón de ocultar.
+    await expect(await casillaDePanel(page, CONEXIONES)).not.toBeChecked();
+    await cerrarMenu(page);
+  });
+
+  test('cerrar el Inspector conserva la preferencia y reabrirlo devuelve la sección', async ({ page }) => {
+    await page.goto('/');
+    await page.locator('input[type="file"]').setInputFiles(fixture);
+    await expect(page.locator('footer').getByText('ej0def.cad')).toBeVisible();
+
+    await abrirConexiones(page);
+    await cerrarInspector(page);
+
+    // Cerrar el Inspector entero no apaga la sección: la casilla sigue marcada.
+    await expect(await casillaDePanel(page, CONEXIONES)).toBeChecked();
+    await cerrarMenu(page);
+
+    // Volver a elegir un aparato en el lienzo reabre el Inspector con la sección.
+    const pulsador = await componente(page, '47');
+    await page.mouse.click(pulsador.x, pulsador.y);
+    await expect(inspector(page)).toBeVisible();
+    await expect(conexiones(page)).toBeVisible();
+    await expect(conexiones(page)).toContainText('-S · hoja 1');
+  });
+
+  test('con un cable o con varias piezas también pide un componente', async ({ page }) => {
+    await page.goto('/');
+    await page.locator('input[type="file"]').setInputFiles(fixture);
+    await expect(page.locator('footer').getByText('ej0def.cad')).toBeVisible();
+    await abrirConexiones(page);
+
+    // Un cable no es un aparato con bornes: la sección no inventa conexiones.
+    const cable = await cableSuelto(page);
+    await page.mouse.click(cable.x, cable.y);
+    await expect(inspector(page)).toBeVisible();
+    await expect(conexiones(page)).toContainText('Selecciona un componente para ver sus conexiones');
+    await cerrarInspector(page);
+
+    // Dos pulsadores tampoco: la sección es de un componente por vez.
+    const uno = await componente(page, '45');
+    await page.mouse.click(uno.x, uno.y);
+    await expect(conexiones(page)).toContainText('13');
+    const otro = await componente(page, '47');
+    await page.keyboard.down('Shift');
+    await page.mouse.click(otro.x, otro.y);
+    await page.keyboard.up('Shift');
+    await expect(inspector(page)).toBeVisible();
+    await expect(conexiones(page)).toContainText('Selecciona un componente para ver sus conexiones');
+    await expect(conexiones(page)).not.toContainText('13');
+  });
+
+  test('muestra los pares de la misma red y no los del mismo circuito', async ({ page }) => {
+    await page.goto('/');
+    await page.locator('input[type="file"]').setInputFiles(fixture);
+    await expect(page.locator('footer').getByText('ej0def.cad')).toBeVisible();
+    await abrirConexiones(page);
+
+    // El pulsador -S de 11/12: sus dos bornes caen en redes distintas.
+    const pulsador = await componente(page, '47');
+    await page.mouse.click(pulsador.x, pulsador.y);
+    await expect(conexiones(page)).toContainText('-S · hoja 1');
+    await expect(conexiones(page)).toContainText('3-F');
+    await expect(conexiones(page)).toContainText('2-F');
+    await expect(conexiones(page)).toContainText('11-S');
+    // El otro pulsador -S de la misma escalera no comparte ninguna red.
+    await expect(conexiones(page)).not.toContainText('13-S');
+  });
+
+  test('la preferencia sobrevive a la recarga y sigue apagada por defecto', async ({ page }) => {
+    await page.goto('/');
+    await expect(conexiones(page)).toBeHidden();
+
+    await abrirConexiones(page);
+    await page.reload();
+
+    // Tras recargar el Inspector está cerrado, pero la sección sigue elegida.
+    await expect(conexiones(page)).toBeHidden();
+    await expect(await casillaDePanel(page, CONEXIONES)).toBeChecked();
+    await cerrarMenu(page);
+
+    await page.locator('input[type="file"]').setInputFiles(fixture);
+    await expect(page.locator('footer').getByText('ej0def.cad')).toBeVisible();
+    const pulsador = await componente(page, '47');
+    await page.mouse.click(pulsador.x, pulsador.y);
+    await expect(conexiones(page)).toBeVisible();
+  });
+
+  test('la tabla flotante conserva su alcance, su orden y su lugar', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('menuitem', { name: 'Ver', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Tabla de conexiones', exact: true }).click();
+
+    const tabla = page.getByRole('dialog', { name: 'Tabla de conexiones' });
+    await expect(tabla).toBeVisible();
+    const contenido = await tabla.innerText();
+    const caja = (await tabla.boundingBox())!;
+
+    await abrirConexiones(page);
+    await expect(conexiones(page)).toBeVisible();
+
+    // La sección es del documento comprometido: no cambia la hoja de la tabla,
+    // ni su orden de filas, ni dónde está la ventana.
+    expect(await tabla.innerText()).toBe(contenido);
+    expect((await tabla.boundingBox())!.x).toBeCloseTo(caja.x, 0);
+    expect((await tabla.boundingBox())!.y).toBeCloseTo(caja.y, 0);
+  });
+
+  test('ubicar un par lleva el lienzo al borne sin accionar ni ensuciar el archivo', async ({ page }) => {
+    await page.addInitScript(() => {
+      const estado = { calls: 0, writes: [] as { name: string; data: number[] }[] };
+      (window as unknown as { __conexiones: typeof estado }).__conexiones = estado;
+      const handle = (name: string) => {
+        let actual = new Uint8Array(0);
+        let pendiente = actual;
+        return {
+          name,
+          async getFile() {
+            return new File([actual], name);
+          },
+          async createWritable() {
+            return {
+              async write(chunk: Uint8Array | string) {
+                const bytes = typeof chunk === 'string' ? Array.from(new TextEncoder().encode(chunk)) : Array.from(chunk);
+                pendiente = Uint8Array.from(bytes);
+                estado.writes.push({ name, data: bytes });
+              },
+              async close() {
+                actual = pendiente;
+              },
+              async abort() {},
+            };
+          },
+        };
+      };
+      Object.defineProperty(window, 'showSaveFilePicker', {
+        configurable: true,
+        value: async () => handle(estado.calls++ === 0 ? 'plano.cad' : 'plano.cad.keys.json'),
+      });
+    });
+
+    await page.goto('/');
+    const cargado = readFileSync(fixture, 'latin1');
+    await page.locator('input[type="file"]').setInputFiles(fixture);
+    await expect(page.locator('footer').getByText('ej0def.cad')).toBeVisible();
+    await abrirConexiones(page);
+
+    const pulsador = await componente(page, '47');
+    await page.mouse.click(pulsador.x, pulsador.y);
+    // El par 11-S es el pulsador 48, dibujado abajo a la derecha en la escalera.
+    await conexiones(page).getByRole('button', { name: 'Ir a 11-S, hoja 1' }).click();
+
+    // Marca neutra, no interactiva, y el aparato no se acciona.
+    const destino = page.getByRole('application', { name: /Lienzo del esquema/ }).locator('g[data-id="48"]');
+    const anillo = destino.locator('rect[stroke="var(--select)"]');
+    await expect(anillo).toHaveCount(1);
+    await expect(anillo).toHaveCSS('pointer-events', 'none');
+    await expect(page.locator('footer').getByText(/simulación estable/)).toHaveCount(0);
+
+    // Ubicar es de sólo lectura: sin marca de cambios y con los bytes intactos.
+    await expect(page.locator('footer span.bg-warn')).toHaveCount(0);
+
+    await page.getByRole('menuitem', { name: 'Archivo' }).click();
+    await page.getByRole('menuitem', { name: /^Guardar(?! como)/ }).click();
+    await expect
+      .poll(async () =>
+        page.evaluate(() => (window as unknown as { __conexiones: { writes: unknown[] } }).__conexiones.writes.length),
+      )
+      .toBeGreaterThan(0);
+    const writes = await page.evaluate(
+      () => (window as unknown as { __conexiones: { writes: { name: string; data: number[] }[] } }).__conexiones.writes,
+    );
+    assert.equal(writes[0]!.name, 'plano.cad');
+    assert.deepEqual(Buffer.from(writes[0]!.data), Buffer.from(cargado, 'latin1'));
+  });
+});
+
+// --- Superposiciones del borde (barrido visual de 011) --------------------
+
+/**
+ * El barrido visual de `docs/pruebas/paneles-011` midió dos superposiciones que
+ * no deben volver: la barra flotante de inserción se dibujaba sobre las filas
+ * del borde y el cajón del Inspector sobre el extremo derecho de la franja.
+ *
+ * Las dos se comprueban por geometría —cajas, `elementFromPoint` y la sombra
+ * leída de su token—, sin capturas, sin esperas arbitrarias y sin ganchos de
+ * producción. Se prueban los dos tamaños que el barrido midió.
+ */
+const VIEWPORTS = [
+  { width: 1440, height: 900 },
+  { width: 1024, height: 680 },
+] as const;
+
+type Caja = { x: number; y: number; width: number; height: number };
+
+/** Dos cajas se pisan si comparten algún punto interior. */
