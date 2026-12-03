@@ -68,12 +68,13 @@ import {
   redo,
   markSaved,
   setTitleBlock,
+  appendSheet,
   type DragOp,
   type EditorState,
 } from '../editor/state.ts';
+import { addSheetBlockReason, addSheetCandidate, addSheetMessage, titleBlockOfSheet } from '../editor/add-sheet.ts';
 import { buildNetwork, validate } from '../editor/network.ts';
 import type { Network } from '../editor/network.ts';
-import { parseTitleBlock } from '../model/title-block.ts';
 import { DEFAULT_VISIBLE_ROWS, titleBlockLayout } from '../model/title-block-layout.ts';
 import { apparatusKey, boundsOf, roundTrips, type CadeRecordModel } from '../model/project.ts';
 import type { OrientationAction } from '../model/orientation.ts';
@@ -325,6 +326,15 @@ const NO_TIMER_READY: ReadonlySet<number> = new Set<number>();
 const EMPTY_EVENT_LOG = emptyLog();
 const EMPTY_PINS: DocumentPins = { revision: null, items: [] };
 
+/**
+ * Undo/redo devuelven el texto restaurado sin tocar `dirty`, así que una pestaña
+ * guardada podía quedar limpia mostrando otro contenido. Si el texto cambió, la
+ * marca vuelve.
+ */
+function keepDirty(before: EditorState, after: EditorState): EditorState {
+  return after.text === before.text || after.dirty ? after : { ...after, dirty: true };
+}
+
 /** Copias de recuperación del navegador; no toca IndexedDB hasta que se usa. */
 const recoveryStore = browserRecoveryStore();
 
@@ -425,6 +435,15 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     if (id === null) return;
     setDocuments((docs) => updateDocument(docs, id, update));
   }, []);
+
+  /** Deshacer del documento visible, con la marca de sucio al día. */
+  const deshacer = useCallback(() => {
+    setState((editor) => (editor === null ? null : keepDirty(editor, undo(editor))));
+  }, [setState]);
+  /** Rehacer del documento visible, con la marca de sucio al día. */
+  const rehacer = useCallback(() => {
+    setState((editor) => (editor === null ? null : keepDirty(editor, redo(editor))));
+  }, [setState]);
   const setComponentShortcuts = useCallback(
     (next: ComponentShortcuts | ((prev: ComponentShortcuts) => ComponentShortcuts)) => {
       setDocuments((docs) =>
@@ -1603,17 +1622,26 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   const selection = useMemo(() => new Set(state?.selection ?? []), [state]);
 
   /**
-   * Geometría del cajetín de la hoja activa. Se recalcula cuando cambia el
-   * documento (incluido el trailer editado desde `Editar → Cajetín`).
+   * Geometría del cajetín de la hoja ACTIVA: su propio trailer, no el último
+   * del documento. Con varias páginas el último trailer es el de la última, y
+   * dibujarlo acá mostraba el cajetín de otra hoja.
    */
   const titleLayout = useMemo(
     () =>
       titleBlockLayout(
-        state ? parseTitleBlock(state.text) : null,
+        project ? titleBlockOfSheet(project, activeSheet) : null,
         rowVisibility ?? DEFAULT_VISIBLE_ROWS,
       ),
-    [state, rowVisibility],
+    [project, activeSheet, rowVisibility],
   );
+
+  /**
+   * El cajetín y la configuración de página escriben el ÚLTIMO trailer del
+   * texto (`title-block.ts`), no el de la hoja visible. Mientras la hoja activa
+   * no sea la última, aplicar esos cambios escribiría en otra página: se
+   * bloquea la escritura en vez de mentir.
+   */
+  const titleWritable = project !== null && activeSheet === project.sheets.length - 1;
 
   // Si la última edición confirmada dejó su red final, se reutiliza: representa
   // exactamente el texto actual y el mismo alcance (documento completo).
@@ -2003,6 +2031,52 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     },
     [setLocate, setActiveSheet],
   );
+
+  /** Por qué «Nueva hoja» no está disponible; `null` cuando se puede pedir. */
+  const addSheetBlocked = useMemo((): string | null => {
+    if (running || startPending) return 'no se agregó la hoja: hay una simulación en curso';
+    if (project === null) return 'no se agregó la hoja: no hay documento abierto';
+    const reason = addSheetBlockReason(project);
+    return reason === null ? null : addSheetMessage(reason);
+  }, [project, running, startPending]);
+
+  /**
+   * «Nueva hoja»: una página en blanco al final del documento activo.
+   *
+   * El dueño se captura antes de tocar nada y el cambio entra en UNA sola
+   * actualización suya: texto, hoja activa y nada más. El candidato ya viene
+   * verificado contra los bytes reales; si el texto cambió mientras tanto, no se
+   * aplica. La marca de «Ir», la colocación, el preview y el cable a medio
+   * dibujar son de la página anterior y se descartan como al cambiar de hoja.
+   */
+  const nuevaHoja = useCallback((): void => {
+    if (addSheetBlocked !== null) {
+      flash(addSheetBlocked, 'rechazo');
+      return;
+    }
+    const owner = activeDocument(documentsRef.current);
+    if (owner === null) {
+      flash(addSheetMessage('empty'), 'rechazo');
+      return;
+    }
+    const result = addSheetCandidate(owner.state.text);
+    if (!result.ok) {
+      flash(result.message, 'rechazo');
+      return;
+    }
+    setLocate(null);
+    setPlacing(null);
+    setPreview(null);
+    setWireStart(null);
+    // El estado se arma desde el documento VIGENTE del dueño, no desde la copia
+    // capturada: si el texto no es el que se verificó, no se aplica nada.
+    updateDoc(owner.id, (doc) =>
+      doc.state.text !== result.text.slice(0, doc.state.text.length)
+        ? doc
+        : { ...doc, state: appendSheet(doc.state, result), activeSheet: result.sheetIndex },
+    );
+    setSheetFitToken((token) => token + 1);
+  }, [addSheetBlocked, flash, setLocate, updateDoc]);
 
   /**
    * Aviso de arranque: usa el MISMO resultado que el badge (este `step`), no un
@@ -2665,11 +2739,11 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   });
   useShortcut(bindings.save, () => void saveDocument('save'), { description: 'Guardar' });
   useShortcut(bindings.saveAs, () => void saveDocument('save-as'), { description: 'Guardar como…' });
-  useShortcut(bindings.undo, () => setState((s) => (s ? undo(s) : s)), {
+  useShortcut(bindings.undo, deshacer, {
     when: editable,
     description: 'Deshacer',
   });
-  useShortcut(bindings.redo, () => setState((s) => (s ? redo(s) : s)), {
+  useShortcut(bindings.redo, rehacer, {
     when: editable,
     description: 'Rehacer',
   });
@@ -2753,6 +2827,8 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
       sheets={project.sheets}
       activeSheet={activeSheet}
       onSheet={cambiarHoja}
+      onAddSheet={nuevaHoja}
+      addSheetBlocked={addSheetBlocked}
     />
   );
 
@@ -2896,7 +2972,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
                 </MenubarGroup>
                 <MenubarSeparator />
                 <MenubarGroup>
-                  <MenubarItem onSelect={() => setProjectSettingsOpen(true)}>
+                  <MenubarItem disabled={!titleWritable} onSelect={() => setProjectSettingsOpen(true)}>
                     <PaletteIcon />
                     Configuración del proyecto…
                   </MenubarItem>
@@ -2908,12 +2984,12 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
               <MenubarTrigger>Editar</MenubarTrigger>
               <MenubarContent>
                 <MenubarGroup>
-                  <MenubarItem disabled={running || state.past.length === 0} onSelect={() => setState(undo(state))}>
+                  <MenubarItem disabled={running || state.past.length === 0} onSelect={deshacer}>
                     <Undo2Icon />
                     Deshacer
                     <MenubarShortcut>{hintUndo}</MenubarShortcut>
                   </MenubarItem>
-                  <MenubarItem disabled={running || state.future.length === 0} onSelect={() => setState(redo(state))}>
+                  <MenubarItem disabled={running || state.future.length === 0} onSelect={rehacer}>
                     <Redo2Icon />
                     Rehacer
                     <MenubarShortcut>{hintRedo}</MenubarShortcut>
@@ -2966,7 +3042,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
                 </MenubarGroup>
                 <MenubarSeparator />
                 <MenubarGroup>
-                  <MenubarItem disabled={running} onSelect={() => setTitleBlockOpen(true)}>
+                  <MenubarItem disabled={running || !titleWritable} onSelect={() => setTitleBlockOpen(true)}>
                     <FileTextIcon />
                     Cajetín
                   </MenubarItem>
@@ -3157,7 +3233,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
                 size="icon-sm"
                 aria-label="Deshacer"
                 disabled={state.past.length === 0}
-                onClick={() => setState(undo(state))}
+                onClick={deshacer}
               >
                 <Undo2Icon />
               </Button>
@@ -3172,7 +3248,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
                 size="icon-sm"
                 aria-label="Rehacer"
                 disabled={state.future.length === 0}
-                onClick={() => setState(redo(state))}
+                onClick={rehacer}
               >
                 <Redo2Icon />
               </Button>
@@ -3539,6 +3615,10 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
         visibility={rowVisibility ?? DEFAULT_VISIBLE_ROWS}
         disabled={running}
         onApply={(next, visibility) => {
+          if (!titleWritable) {
+            flash('no se agregó: el cajetín se escribe en la última hoja del documento', 'rechazo');
+            return;
+          }
           setRowVisibility(visibility);
           setState((s) => (s ? setTitleBlock(s, next) : s));
         }}
@@ -3549,7 +3629,13 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
         open={projectSettingsOpen}
         onOpenChange={setProjectSettingsOpen}
         text={state?.text ?? ''}
-        onApply={(next) => setState((s) => (s ? setTitleBlock(s, next) : s))}
+        onApply={(next) => {
+          if (!titleWritable) {
+            flash('no se agregó: el cajetín se escribe en la última hoja del documento', 'rechazo');
+            return;
+          }
+          setState((s) => (s ? setTitleBlock(s, next) : s));
+        }}
         titleBlockHidden={titleBlockHidden}
         onTitleBlockHiddenChange={setTitleBlockHidden}
       />

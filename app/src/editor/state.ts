@@ -20,6 +20,7 @@
  */
 
 import { parse } from '../format/cade.ts';
+import type { AddSheetAccepted } from './add-sheet.ts';
 import {
   buildProject,
   modelOfRecord,
@@ -100,6 +101,19 @@ export function markSaved(state: EditorState): EditorState {
 /** Reemplaza el documento por una versión con el cajetín editado (con undo). */
 export function setTitleBlock(state: EditorState, text: string): EditorState {
   return commit(state, text);
+}
+
+/**
+ * Agrega la hoja aceptada al documento en UNA sola entrada de historial.
+ *
+ * La selección y el vértice enfocado son de la página anterior: la hoja nueva
+ * arranca sin nada elegido. El texto viene del candidato ya verificado
+ * (`addSheetCandidate`), así que acá no se valida nada de nuevo ni se puede
+ * producir un documento distinto.
+ */
+export function appendSheet(state: EditorState, accepted: AddSheetAccepted): EditorState {
+  const next = commit(state, accepted.text, []);
+  return next.vertex === null ? next : { ...next, vertex: null };
 }
 
 const HISTORY_LIMIT = 100;

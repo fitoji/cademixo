@@ -1,6 +1,6 @@
 import type { CSSProperties, JSX } from 'react';
 import { useState, useSyncExternalStore } from 'react';
-import { BoxesIcon, ChevronDownIcon, SearchIcon, StarIcon, XIcon } from 'lucide-react';
+import { BoxesIcon, ChevronDownIcon, PlusIcon, SearchIcon, StarIcon, XIcon } from 'lucide-react';
 import type { SymbolDef, SymbolGroup } from '../symbols/library.ts';
 import { searchSymbols } from '../symbols/search.ts';
 import { getScope, subscribeScope } from '../symbols/scope.ts';
@@ -28,6 +28,15 @@ interface Props {
   sheets: Sheet[];
   activeSheet: number;
   onSheet: (index: number) => void;
+  /** Agrega una hoja en blanco al final del documento. */
+  onAddSheet: () => void;
+  /**
+   * Motivo por el que no se puede agregar, o `null` si la acción está
+   * disponible. Con motivo, el botón queda anunciado como `aria-disabled` (no
+   * `disabled`) para que siga siendo alcanzable por teclado y pueda explicarlo:
+   * un botón `disabled` no recibe hover, no recibe foco y el motivo no se lee.
+   */
+  addSheetBlocked: string | null;
 }
 
 interface Category {
@@ -49,7 +58,15 @@ function shortcutCategories(favorites: SymbolDef[], recent: SymbolDef[]): Catego
   return out;
 }
 
-export function Palette({ placing, onPick, sheets, activeSheet, onSheet }: Props): JSX.Element {
+export function Palette({
+  placing,
+  onPick,
+  sheets,
+  activeSheet,
+  onSheet,
+  onAddSheet,
+  addSheetBlocked,
+}: Props): JSX.Element {
   const scope = useSyncExternalStore(subscribeScope, getScope, getScope);
   const { autoCierre, paneles } = useSyncExternalStore(subscribeSettings, getSettings, getSettings);
   const horizontal = paneles === 'horizontal';
@@ -169,6 +186,17 @@ export function Palette({ placing, onPick, sheets, activeSheet, onSheet }: Props
                 {String(i + 1).padStart(2, '0')}
               </Button>
             ))}
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              className={addSheetBlocked === null ? 'font-mono text-[10px]' : 'font-mono text-[10px] opacity-50'}
+              aria-label="Nueva hoja"
+              aria-disabled={addSheetBlocked === null ? undefined : 'true'}
+              title={addSheetBlocked ?? 'Nueva hoja'}
+              onClick={onAddSheet}
+            >
+              <PlusIcon className="size-3" />
+            </Button>
           </div>
         </div>
         {searching ? (
@@ -323,6 +351,18 @@ export function Palette({ placing, onPick, sheets, activeSheet, onSheet }: Props
             </span>
           </Button>
         ))}
+        <Button
+          variant="ghost"
+          size="sm"
+          className={`mt-0.5 w-full justify-start gap-2 px-1.5 text-xs${addSheetBlocked === null ? '' : ' opacity-50'}`}
+          aria-label="Nueva hoja"
+          aria-disabled={addSheetBlocked === null ? undefined : 'true'}
+          title={addSheetBlocked ?? 'Nueva hoja'}
+          onClick={onAddSheet}
+        >
+          <PlusIcon className="size-3 shrink-0" />
+          <span className="min-w-0 flex-1 truncate text-left">Nueva hoja</span>
+        </Button>
       </div>
     </aside>
   );
