@@ -58,6 +58,21 @@ interface Props {
    * actual del proyecto.
    */
   sheetFitToken: number;
+  /**
+   * Vista recordada del documento dueño. Al entrar en otro documento se
+   * restaura ésta; sin vista guardada se encuadra el dibujo. La vista del
+   * documento anterior nunca se hereda.
+   */
+  view?: View | null;
+  /** Identidad del documento abierto: cambiar restaura o encuadra. */
+  viewKey: string;
+  /** Avisa la vista para que la App la recuerde por documento. */
+  onViewChange?: (view: View) => void;
+  /**
+   * Cambia con el documento o la hoja: cancela gesto, previews y colocación en
+   * curso, así una selección de una hoja oculta no actúa sobre la visible.
+   */
+  transientKey: string;
   /** Geometría del cajetín de la hoja activa, o `null` si no se dibuja. */
   titleLayout: SheetLayout | null;
   /** `Ver`/`Editar → Ocultar cajetín`: apaga la capa sin tocar el documento. */
@@ -167,6 +182,10 @@ export function Canvas(props: Props): JSX.Element {
     placing,
     fitToken,
     sheetFitToken,
+    view: savedView = null,
+    viewKey,
+    onViewChange,
+    transientKey,
     titleLayout,
     showTitleBlock,
     onSelect,
@@ -202,7 +221,15 @@ export function Canvas(props: Props): JSX.Element {
   const panButton = useRef<number | null>(null);
   /** Arrastre de cable en curso (modo `arrastre`): el pointerup cierra el tramo. */
   const wireDrag = useRef(false);
-  const [view, setView] = useState<View>({ x: 0, y: 0, k: 4 });
+  const [view, setView] = useState<View>(() => savedView ?? { x: 0, y: 0, k: 4 });
+  /** Última identidad de documento aplicada: la primera entra encuadrando. */
+  const viewKeyRef = useRef<string | null>(null);
+  /** Una vista restaurada no se reescribe con la anterior en el mismo commit. */
+  const skipPersist = useRef(false);
+  const onViewChangeRef = useRef(onViewChange);
+  useEffect(() => {
+    onViewChangeRef.current = onViewChange;
+  }, [onViewChange]);
   const [dockFocus, setDockFocus] = useState(0);
   const dockTabIndex = (index: number) => radialDock && !nativeToolbarFocus ? (index === dockFocus ? 0 : -1) : undefined;
   const moveDockFocus = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
@@ -318,6 +345,31 @@ export function Canvas(props: Props): JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sheetFitToken]);
 
+  /**
+   * Entrada a otro documento: se restaura SU vista o se encuadra su dibujo.
+   * La vista se guarda por documento: cambiar de hoja conserva el encuadre.
+   */
+  useLayoutEffect(() => {
+    if (viewKeyRef.current === viewKey) return;
+    viewKeyRef.current = viewKey;
+    if (savedView !== null) {
+      skipPersist.current = true;
+      setView(savedView);
+      return;
+    }
+    fit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewKey]);
+
+  /** La App recuerda la vista de cada documento; nunca la de otro. */
+  useEffect(() => {
+    if (skipPersist.current) {
+      skipPersist.current = false;
+      return;
+    }
+    onViewChangeRef.current?.(view);
+  }, [view]);
+
   useEffect(() => {
     onZoom(view.k);
   }, [view.k, onZoom]);
@@ -398,6 +450,25 @@ export function Canvas(props: Props): JSX.Element {
     hidden: Set<number>;
     legs: { points: WirePoints; tone: ConductorTone }[];
   } | null>(null);
+  /**
+   * Cambio de documento u hoja: no queda ningún gesto ni preview vivo que
+   * pueda caer sobre la hoja visible. Los transitorios son de la vista, no del
+   * documento, así que se descartan sin tocar el editor.
+   */
+  const transientRef = useRef(transientKey);
+  useLayoutEffect(() => {
+    if (transientRef.current === transientKey) return;
+    transientRef.current = transientKey;
+    wireDrag.current = false;
+    panButton.current = null;
+    gestureFallback.current = false;
+    setGesture(idle);
+    setMovePreview(null);
+    setWirePreview(null);
+    setVertexPreview(null);
+    setHover(null);
+    onDragPreview(null);
+  }, [transientKey, onDragPreview]);
   /**
    * Delta del gesto de mover: misma regla que el commit, sin reconstruir el
    * documento ni la red. El cálculo vive en el módulo de preview; acá sólo se

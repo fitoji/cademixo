@@ -11,17 +11,31 @@ const pickerFiles = {
 };
 
 type OpenGuardState = { calls: number; messages: string[]; answer: boolean };
-type PickerState = { openCalls: number; saveCalls: number; writeHandles: string[]; failWrites: boolean };
+type PickerState = {
+  openCalls: number;
+  saveCalls: number;
+  writeHandles: string[];
+  failWrites: boolean;
+  deferWrites: boolean;
+  /** Últimos bytes escritos por nombre de archivo. */
+  written: Record<string, number[]>;
+  /** Cierre de escritura detenido: lo suelta el test para observar el orden. */
+  releaseClose: (() => void) | null;
+};
 type TestWindow = Window & { __openGuardState: OpenGuardState; __pickerState?: PickerState };
-
-async function setConfirmAnswer(page: import('@playwright/test').Page, answer: boolean): Promise<void> {
-  await page.evaluate((value) => {
-    (window as TestWindow).__openGuardState.answer = value;
-  }, answer);
-}
 
 async function getOpenGuardState(page: import('@playwright/test').Page): Promise<OpenGuardState> {
   return page.evaluate(() => ({ ...(window as TestWindow).__openGuardState }));
+}
+
+/** Suelta la escritura detenida: la finalización sigue con su destino capturado. */
+async function releaseWrites(page: import('@playwright/test').Page): Promise<void> {
+  await page.evaluate(() => {
+    const state = (window as TestWindow).__pickerState;
+    const release = state?.releaseClose ?? null;
+    if (state) state.releaseClose = null;
+    release?.();
+  });
 }
 
 async function getDocumentSnapshot(page: import('@playwright/test').Page) {
@@ -97,15 +111,29 @@ async function installPickerStubs(
   page: import('@playwright/test').Page,
   openFiles: Array<keyof typeof pickerFiles | null>,
   failWrites = false,
+  deferWrites = false,
 ): Promise<void> {
-  await page.evaluate(({ files, queuedFiles, shouldFailWrites }) => {
-    const state = { openCalls: 0, saveCalls: 0, writeHandles: [] as string[], failWrites: shouldFailWrites };
+  await page.evaluate(({ files, queuedFiles, shouldFailWrites, shouldDeferWrites }) => {
+    const state: PickerState = {
+      openCalls: 0,
+      saveCalls: 0,
+      writeHandles: [],
+      failWrites: shouldFailWrites,
+      deferWrites: shouldDeferWrites,
+      written: {},
+      releaseClose: null,
+    };
     (window as TestWindow).__pickerState = state;
     const createHandle = (name: keyof typeof files) => {
       let current = Uint8Array.from(files[name]);
       let pending = current;
       return {
         name,
+        // Un handle real sabe comparar entradas: así la app puede probar si un
+        // destino ya pertenece a otra pestaña antes de sobrescribirlo.
+        async isSameEntry(other: { name?: string }) {
+          return other?.name === name;
+        },
         async getFile() {
           return new File([current], name, { type: 'application/octet-stream' });
         },
@@ -117,7 +145,14 @@ async function installPickerStubs(
               pending = typeof chunk === 'string' ? new TextEncoder().encode(chunk) : new Uint8Array(chunk);
             },
             async close() {
+              // Con la escritura detenida, el test decide cuándo termina.
+              if (state.deferWrites) {
+                await new Promise<void>((resolve) => {
+                  state.releaseClose = resolve;
+                });
+              }
               current = pending;
+              state.written[name] = Array.from(pending);
             },
             async abort() {},
           };
@@ -140,7 +175,7 @@ async function installPickerStubs(
         return createHandle('current.cad');
       },
     });
-  }, { files: pickerFiles, queuedFiles: openFiles, shouldFailWrites: failWrites });
+  }, { files: pickerFiles, queuedFiles: openFiles, shouldFailWrites: failWrites, shouldDeferWrites: deferWrites });
 }
 
 async function openFromMenu(page: import('@playwright/test').Page): Promise<void> {
@@ -188,35 +223,108 @@ test('abre un archivo CADe aunque no tenga extensión .cad', async ({ page }) =>
   await expect(page.locator('footer').getByText('tresbornesoculto')).toBeVisible();
 });
 
-test('declining the dirty-open prompt keeps the current document when using the file input', async ({ page }) => {
+test('abrir con cambios sin guardar anexa una pestaña y conserva la sucia', async ({ page }) => {
   await page.goto('/');
   await makeDocumentDirty(page);
-  const before = await getDocumentSnapshot(page);
+  // Huella estructural: ids y posiciones, sin estilos en línea transitorios de
+  // la animación del arrastre.
+  const huella = async (): Promise<string[]> =>
+    page
+      .getByRole('application', { name: /Lienzo del esquema/ })
+      .locator('g[data-id]')
+      .evaluateAll((nodes) => nodes.map((node) => `${node.getAttribute('data-id')}@${node.getAttribute('transform')}`));
+  const before = await huella();
+  const descargas: string[] = [];
+  page.on('download', (download) => descargas.push(download.suggestedFilename()));
 
-  await setConfirmAnswer(page, false);
   await page.locator('input[type="file"]').setInputFiles(fixture);
 
-  await expect.poll(async () => (await getOpenGuardState(page)).calls).toBe(1);
-  expect(await getDocumentSnapshot(page)).toEqual(before);
-  expect((await getOpenGuardState(page)).messages[0]).toContain('Guardar antes de abrir «ej0def.cad»?');
+  // Abrir no pregunta ni guarda: anexa y deja la anterior con sus cambios.
+  await expect(page.locator('footer').getByText('ej0def.cad')).toBeVisible();
+  await expect(page.getByRole('tab')).toHaveCount(2);
+  expect((await getOpenGuardState(page)).calls).toBe(0);
+  expect(descargas).toEqual([]);
+
+  // La pestaña anterior conserva sus cambios y su dibujo intacto.
+  const muestra = page.getByRole('tab', { name: /motor_con_inversion_giro\.cad/ });
+  await expect(muestra.getByText('sin guardar')).toBeVisible();
+  await muestra.click();
+  expect(await huella()).toEqual(before);
   await expect(page.locator('footer span.bg-warn')).toBeVisible();
 });
 
-test('saving successfully before opening through the file input downloads the dirty document', async ({ page }) => {
+test('un guardado diferido limpia su pestaña aunque otra esté visible al terminar', async ({ page }) => {
   await page.goto('/');
+  await installPickerStubs(page, ['current.cad', 'next.cade'], false, true);
+  await openFromMenu(page);
+  await expect(page.locator('footer').getByText('current.cad')).toBeVisible();
   await makeDocumentDirty(page);
-  const before = await getDocumentSnapshot(page);
 
-  await setConfirmAnswer(page, true);
-  const downloadPromise = page.waitForEvent('download');
-  await page.locator('input[type="file"]').setInputFiles(fixture);
-  const download = await downloadPromise;
+  await page.getByRole('menuitem', { name: 'Archivo', exact: true }).click();
+  await saveMenuItem(page).click();
+  await expect.poll(async () => page.evaluate(() => (window as TestWindow).__pickerState?.writeHandles.length)).toBe(1);
 
-  expect(download.suggestedFilename()).toBe('motor_con_inversion_giro.cad');
-  await expect(page.locator('footer').getByText('ej0def.cad')).toBeVisible();
-  expect(await getDocumentSnapshot(page)).not.toEqual(before);
-  expect((await getOpenGuardState(page)).calls).toBe(1);
-  await expect(page.locator('footer span.bg-warn')).toHaveCount(0);
+  // Cambiar de pestaña ya no espera al guardado: la finalización es de A.
+  await openFromMenu(page);
+  await expect(page.locator('footer').getByText('next.cade')).toBeVisible();
+  await makeDocumentDirty(page);
+  const pestanaA = page.getByRole('tab', { name: /^current\.cad/ });
+  const pestanaB = page.getByRole('tab', { name: /^next\.cade/ });
+  await expect(pestanaB.getByText('sin guardar')).toBeVisible();
+
+  await releaseWrites(page);
+
+  // Sólo A queda limpia; la pestaña visible conserva su marca.
+  await expect(pestanaA.getByText('sin guardar')).toHaveCount(0);
+  await expect(pestanaB.getByText('sin guardar')).toBeVisible();
+  await expect(pestanaB).toHaveAttribute('aria-selected', 'true');
+
+  // Los bytes fueron al destino capturado y son la revisión editada de A.
+  const escrito = await page.evaluate(() => (window as TestWindow).__pickerState?.written ?? {});
+  expect(Object.keys(escrito)).toEqual(['current.cad']);
+  const bytes = escrito['current.cad'] ?? [];
+  expect(bytes.length).toBeGreaterThan(0);
+  expect(bytes.slice(0, 9)).toEqual(pickerFiles['current.cad'].slice(0, 9));
+  expect(bytes).not.toEqual(pickerFiles['current.cad']);
+});
+
+test('editar mientras un guardado está pendiente deja la pestaña sucia', async ({ page }) => {
+  await page.goto('/');
+  await installPickerStubs(page, ['current.cad'], false, true);
+  await openFromMenu(page);
+  await expect(page.locator('footer').getByText('current.cad')).toBeVisible();
+  await makeDocumentDirty(page);
+
+  await page.getByRole('menuitem', { name: 'Archivo', exact: true }).click();
+  await saveMenuItem(page).click();
+  await expect.poll(async () => page.evaluate(() => (window as TestWindow).__pickerState?.writeHandles.length)).toBe(1);
+
+  // Otra edición con la escritura en vuelo no está en el archivo.
+  await makeDocumentDirty(page);
+  await releaseWrites(page);
+
+  await expect(page.getByRole('tab', { name: /^current\.cad/ }).getByText('sin guardar')).toBeVisible();
+  await expect(page.locator('footer span.bg-warn')).toBeVisible();
+});
+
+test('Guardar como… no escribe sobre el archivo de otra pestaña abierta', async ({ page }) => {
+  await page.goto('/');
+  await installPickerStubs(page, ['current.cad', 'next.cade']);
+  await openFromMenu(page);
+  await openFromMenu(page);
+  await expect(page.locator('footer').getByText('next.cade')).toBeVisible();
+  await makeDocumentDirty(page);
+
+  // El selector de destino devuelve current.cad, que ya tiene dueño abierto.
+  await page.getByRole('menuitem', { name: 'Archivo', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Guardar como' }).click();
+  await page.getByRole('menuitem', { name: 'Esquema CADe (.cad)' }).click();
+
+  await expect(page.getByText(/no se guardó: «current\.cad» pertenece a otro documento abierto/)).toBeVisible();
+  expect(await page.evaluate(() => (window as TestWindow).__pickerState?.writeHandles)).toEqual([]);
+  await expect(page.getByRole('tab')).toHaveCount(3);
+  await expect(page.getByRole('tab', { name: /^next\.cade/ }).getByText('sin guardar')).toBeVisible();
+  await expect(page.locator('footer span.bg-warn')).toBeVisible();
 });
 
 test('a clean File System Access open does not prompt and adopts the selected handle', async ({ page }) => {
@@ -250,34 +358,34 @@ test('cancelling a File System Access picker does not prompt or alter a dirty do
   expect(await page.evaluate(() => (window as TestWindow).__pickerState?.writeHandles)).toEqual(['current.cad']);
 });
 
-test('a failed save before a picker open preserves the dirty document and its file handle', async ({ page }) => {
+test('un guardado fallido al cerrar deja la pestaña abierta y sucia', async ({ page }) => {
   await page.goto('/');
-  await installPickerStubs(page, ['current.cad', 'next.cade'], true);
+  await installPickerStubs(page, ['current.cad'], true);
   await openFromMenu(page);
   await expect(page.locator('footer').getByText('current.cad')).toBeVisible();
   await makeDocumentDirty(page);
   const before = await getDocumentSnapshot(page);
 
-  await setConfirmAnswer(page, true);
-  await openFromMenu(page);
+  await page.getByRole('button', { name: 'Cerrar current.cad' }).click();
+  const dialogo = page.getByRole('dialog', { name: 'Cerrar con cambios sin guardar' });
+  await expect(dialogo).toBeVisible();
+  await dialogo.getByRole('button', { name: 'Guardar' }).click();
 
-  await expect(page.getByText('no se cargó: el proyecto no se guardó')).toBeVisible();
+  await expect(page.getByText(/no se guardó: test write failed/)).toBeVisible();
+  await expect(page.getByRole('tab')).toHaveCount(2);
   expect(await getDocumentSnapshot(page)).toEqual(before);
-  expect((await getOpenGuardState(page)).calls).toBe(1);
-  expect(await page.evaluate(() => (window as TestWindow).__pickerState?.writeHandles)).toEqual(['current.cad']);
   await expect(page.locator('footer span.bg-warn')).toBeVisible();
 
+  // Con la escritura sana, el mismo cierre confirma el guardado y quita la pestaña.
   await page.evaluate(() => {
     const state = (window as TestWindow).__pickerState;
     if (state) state.failWrites = false;
   });
-  await page.getByRole('menuitem', { name: 'Archivo', exact: true }).click();
-  await saveMenuItem(page).click();
-  await expect.poll(async () => page.evaluate(() => (window as TestWindow).__pickerState?.writeHandles.length)).toBe(2);
-  expect(await page.evaluate(() => (window as TestWindow).__pickerState?.writeHandles)).toEqual([
-    'current.cad',
-    'current.cad',
-  ]);
+  await page.getByRole('button', { name: 'Cerrar current.cad' }).click();
+  await expect(dialogo).toBeVisible();
+  await dialogo.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.getByRole('tab')).toHaveCount(1);
+  await expect(page.getByRole('tab', { name: /motor_con_inversion_giro\.cad/ })).toHaveAttribute('aria-selected', 'true');
 });
 
 test('saves through Guardar como… and downloads a .cad file', async ({ page }) => {

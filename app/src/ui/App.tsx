@@ -89,6 +89,7 @@ import {
 } from '../model/component-spec.ts';
 import type { Point } from '../editor/pins.ts';
 import { Canvas } from './Canvas.tsx';
+import { DocumentTabs } from './DocumentTabs.tsx';
 import { ComponentInsertionBar, type ComponentInsertionBarHandle } from './ComponentInsertionBar.tsx';
 // Esquinas redondeadas: sólo pintado, y sólo en el estilo moderno (S3).
 import { WIRE_CORNER_RADIUS } from './wire-corner.ts';
@@ -109,11 +110,24 @@ import { publishRevision } from './save-adapter.ts';
 import { browserRecoveryStore, projectIdFor, type RecoveryEntry } from './recovery-store.ts';
 import {
   beginSave,
-  completionHandle,
-  completionName,
+  destinationOwnership,
+  emptyRevisions,
+  forgetRevision,
   isCurrentSave,
+  isLiveSource,
+  mayOverwrite,
+  observeRevision,
+  resolveClose,
+  type CloseChoice,
+  type DestinationMatch,
+  type DestinationOwnership,
+  type DestinationProbe,
+  type RevisionBook,
   type SaveContext,
   type SaveOutcome,
+  type SaveResolution,
+  type SaveSnapshot,
+  type SaveWritten,
 } from './save-coordinator.ts';
 import { isApplePlatform, isTypingTarget, ownsSpaceKey, useShortcut, useShortcutHint } from './shortcuts.ts';
 import { getBindings, keyEventToKeys, subscribeBindings } from './shortcut-bindings.ts';
@@ -130,6 +144,26 @@ import {
   type PinnedControl,
   type PinnedControlItem,
 } from './pinned-controls.ts';
+import {
+  activeDocument,
+  clampSheet,
+  closeDocument,
+  documentById,
+  emptyDocuments,
+  findWriterFor,
+  openDocument as openDocumentTab,
+  selectDocument,
+  setDocumentSheet,
+  setDocumentViewport,
+  updateActiveDocument,
+  updateDocument,
+  updateEditor,
+  type DocumentId,
+  type DocumentMode,
+  type DocumentPins,
+  type OpenDocument,
+  type OpenDocumentsState,
+} from './open-documents.ts';
 import {
   beginLog,
   emptyLog,
@@ -287,8 +321,43 @@ function protectionStateOf(code: number, state?: 'closed' | 'open'): 'closed' | 
 /** Conjunto vacío de identidad estable: sin paso de simulación nadie cumple el retardo. */
 const NO_TIMER_READY: ReadonlySet<number> = new Set<number>();
 
+/** Registro y fijados vacíos estables: un documento sin corrida no crea uno por render. */
+const EMPTY_EVENT_LOG = emptyLog();
+const EMPTY_PINS: DocumentPins = { revision: null, items: [] };
+
 /** Copias de recuperación del navegador; no toca IndexedDB hasta que se usa. */
 const recoveryStore = browserRecoveryStore();
+
+/**
+ * Compara dos entradas nativas antes de escribir. Dos nombres distintos son dos
+ * archivos distintos —el nombre es el de la entrada—, así que eso se prueba sin
+ * comparar handles. Con el mismo nombre sólo `isSameEntry` puede decidir; si el
+ * navegador no puede, el destino queda sin prueba y no se sobrescribe.
+ */
+async function sameEntry(owned: FileSystemFileHandle, candidate: FileSystemFileHandle): Promise<DestinationMatch> {
+  if (owned === candidate) return 'same';
+  if (owned.name !== candidate.name) return 'different';
+  if (typeof owned.isSameEntry !== 'function') return 'unknown';
+  try {
+    return (await owned.isSameEntry(candidate)) ? 'same' : 'different';
+  } catch {
+    return 'unknown';
+  }
+}
+
+/** Cierre pedido sobre UNA pestaña, todavía sin decidir. */
+interface CloseRequest {
+  readonly id: DocumentId;
+  readonly name: string;
+  /**
+   * `choose`: Guardar / Descartar / Cancelar. `unconfirmed`: el navegador sólo
+   * inició una descarga y hace falta un «sí» explícito antes de perder la copia
+   * en memoria.
+   */
+  readonly step: 'choose' | 'unconfirmed';
+  /** Revisión que se le mostró al usuario al pedir la confirmación. */
+  readonly revision: number;
+}
 
 export interface AppProps {
   /** Inyección del motor para pruebas: por defecto un `TypeScriptEngine` estable. */
@@ -311,15 +380,98 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
         : new SimulationSession({ executor: executor ?? defaultExecutor }),
     [executor, managed, defaultExecutor],
   );
+  /**
+   * Documentos abiertos: la colección es la fuente de verdad por dueño. Guarda
+   * el `EditorState` con su historial, el nombre y el modo, los atajos, los
+   * handles, la hoja activa, la vista del lienzo y el registro detenido de cada
+   * pestaña. La app no mantiene una copia aparte del documento activo.
+   */
+  const [documents, setDocuments] = useState<OpenDocumentsState>(emptyDocuments);
+  const documentsRef = useRef(documents);
+  useEffect(() => {
+    documentsRef.current = documents;
+  }, [documents]);
+  const activeDoc = activeDocument(documents);
+  const documentId = activeDoc?.id ?? null;
+  const state = activeDoc?.state ?? null;
+  const fileName = activeDoc?.name ?? '';
+  const documentMode: DocumentMode = activeDoc?.mode ?? 'cade';
+  const componentShortcuts = useMemo<ComponentShortcuts>(
+    () => ({ version: 2, bindings: activeDoc?.bindings ?? {} }),
+    [activeDoc?.bindings],
+  );
+  const rowVisibility = activeDoc?.rowVisibility ?? null;
+  const eventLog = activeDoc?.eventLog ?? EMPTY_EVENT_LOG;
+  const eventLogHash = activeDoc?.eventLogHash ?? null;
+  const pinnedBoard = activeDoc?.pins ?? EMPTY_PINS;
+  /**
+   * Edita el documento activo. Las operaciones síncronas de la UI apuntan a la
+   * pestaña visible; las asíncronas capturan su dueño antes de esperar.
+   */
+  const setState = useCallback(
+    (update: EditorState | ((editor: EditorState | null) => EditorState | null)) => {
+      setDocuments((docs) => {
+        if (docs.activeId === null) return docs;
+        return updateEditor(docs, docs.activeId, (editor) => {
+          const next = typeof update === 'function' ? update(editor) : update;
+          return next ?? editor;
+        });
+      });
+    },
+    [],
+  );
+  /** Actualiza un documento por dueño; `null` no hace nada. */
+  const updateDoc = useCallback((id: DocumentId | null, update: (doc: OpenDocument) => OpenDocument) => {
+    if (id === null) return;
+    setDocuments((docs) => updateDocument(docs, id, update));
+  }, []);
+  const setComponentShortcuts = useCallback(
+    (next: ComponentShortcuts | ((prev: ComponentShortcuts) => ComponentShortcuts)) => {
+      setDocuments((docs) =>
+        updateActiveDocument(docs, (doc) => {
+          const prev: ComponentShortcuts = { version: 2, bindings: doc.bindings };
+          const value = typeof next === 'function' ? next(prev) : next;
+          return value.bindings === doc.bindings ? doc : { ...doc, bindings: value.bindings };
+        }),
+      );
+    },
+    [],
+  );
+  const setRowVisibility = useCallback((visibility: boolean[] | null) => {
+    setDocuments((docs) => updateActiveDocument(docs, (doc) => ({ ...doc, rowVisibility: visibility })));
+  }, []);
+  const setEventLog = useCallback(
+    (update: SimulationEventLog | ((log: SimulationEventLog) => SimulationEventLog)) => {
+      setDocuments((docs) =>
+        updateActiveDocument(docs, (doc) => {
+          const log = typeof update === 'function' ? update(doc.eventLog) : update;
+          return log === doc.eventLog ? doc : { ...doc, eventLog: log };
+        }),
+      );
+    },
+    [],
+  );
+  const setPinnedBoard = useCallback((update: (prev: DocumentPins) => DocumentPins) => {
+    setDocuments((docs) =>
+      updateActiveDocument(docs, (doc) => {
+        const pins = update(doc.pins);
+        return pins === doc.pins ? doc : { ...doc, pins };
+      }),
+    );
+  }, []);
+  /** «Ir» señala un registro de ESTE documento y de ESTA revisión. */
+  const setLocate = useCallback((value: { ids: number[] } | null) => {
+    setDocuments((docs) =>
+      updateActiveDocument(docs, (doc) => {
+        if (value === null) return doc.locate === null ? doc : { ...doc, locate: null };
+        return { ...doc, locate: { revision: doc.state.text, ids: [...value.ids] } };
+      }),
+    );
+  }, []);
   const [snapshot, setSnapshot] = useState<CircuitSnapshot | null>(null);
   const [accepted, setAccepted] = useState<SimulationResult | null>(null);
-  const [state, setState] = useState<EditorState | null>(null);
-  const [fileName, setFileName] = useState('');
   /** La barra de inserción puede acoplarse al borde inferior como franja fija. */
   const [insertionBarDocked, setInsertionBarDocked] = useState(false);
-  /** `.cad` compatible o `.mixo` con las features custom adentro. */
-  const [documentMode, setDocumentMode] = useState<'cade' | 'mixo'>('cade');
-  const [activeSheet, setActiveSheet] = useState(0);
   const [placing, setPlacing] = useState<number | null>(null);
   const [preview, setPreview] = useState<DragOp | null>(null);
   const [showGrid, setShowGrid] = useState(() => gridForStyle(readStyle()));
@@ -328,8 +480,6 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   const [sheetFitToken, setSheetFitToken] = useState(0);
   /** Oculta la capa dibujada sin tocar el documento: es una preferencia de vista. */
   const [titleBlockHidden, setTitleBlockHidden] = useState(false);
-  /** Filas del cajetín encendidas en la sesión; sin valor, las de `DEFAULT_VISIBLE_ROWS`. */
-  const [rowVisibility, setRowVisibility] = useState<boolean[] | null>(null);
   const [zoom, setZoom] = useState(4);
   const [mode, setMode] = useState<Mode>(readMode);
   const [styleMode, setStyleMode] = useState<StyleMode>(readStyle);
@@ -377,27 +527,8 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
   const [running, setRunning] = useState(false);
-  /**
-   * Registro de simulación: lo observa la App, no el panel. `eventLogHash`
-   * guarda la revisión del dibujo que el registro describe; si el documento
-   * cambia, el texto queda legible pero sus acciones dejan de ofrecerse.
-   */
-  const [eventLog, setEventLog] = useState<SimulationEventLog>(emptyLog);
-  const [eventLogHash, setEventLogHash] = useState<string | null>(null);
   /** Token del documento abierto: un callback en vuelo no escribe en otro registro. */
   const eventLogToken = useRef(0);
-  /** Aparatos señalados con «Ir» desde el registro: marca neutra, no selección. */
-  const [locate, setLocate] = useState<{ ids: number[] } | null>(null);
-  /**
-   * Controles fijados: mandos del borde para no volver a buscarlos en el
-   * esquema. Viven en la App —nunca en el archivo ni en el almacenamiento— para
-   * este documento abierto y **esta revisión** del dibujo: `revision` guarda el
-   * texto comprometido al fijar y una sola edición la invalida (efecto abajo).
-   */
-  const [pinnedBoard, setPinnedBoard] = useState<{ revision: string | null; items: PinnedControl[] }>({
-    revision: null,
-    items: [],
-  });
   /** Fallo eléctrico detectado en el paso actual: abre el diálogo y para la simulación. */
   const [faultDialog, setFaultDialog] = useState<SimulationFault | null>(null);
   /**
@@ -406,13 +537,8 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
    * hasta que el usuario edite el esquema.
    */
   const [lastFault, setLastFault] = useState<SimulationFault | null>(null);
-  /** Atajos por designador, en el sidecar del plano abierto. */
-  const [componentShortcuts, setComponentShortcuts] = useState<ComponentShortcuts>({ version: 2, bindings: {} });
-  /** Handle del `.keys.json` para reescribirlo sin volver a preguntar. */
-  const sidecarHandle = useRef<FileSystemFileHandle | null>(null);
   /** El aviso de arranque espera al primer paso calculado (ver el efecto). */
-  const [startPending, setStartPending] = useState(false);
-  /** Aparatos accionados durante la simulación (ids de registro). Un pulsador
+  const [startPending, setStartPending] = useState(false);  /** Aparatos accionados durante la simulación (ids de registro). Un pulsador
    * momentáneo entra acá mientras dura su pulso y sale solo. */
   const [pressedRecords, setPressedRecords] = useState<number[]>([]);
   /**
@@ -516,12 +642,6 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   });
   const fileInput = useRef<HTMLInputElement | null>(null);
   /**
-   * Archivo abierto, si el navegador permite elegir archivo con handle. Es lo
-   * que permite que «Guardar» reescriba ese mismo archivo en vez de pedir un
-   * destino nuevo. Ni «Nuevo» ni un ejemplo tienen archivo detrás.
-   */
-  const fileHandle = useRef<FileSystemFileHandle | null>(null);
-  /**
    * Guardado: secuencia creciente y cola de escrituras. Una finalización vieja
    * nunca gana a una revisión posterior ni marca el documento equivocado.
    * Los espejos se actualizan en efectos para comparar contra lo que hay en
@@ -529,15 +649,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
    */
   const saveSequence = useRef(0);
   const saveChain = useRef<Promise<unknown>>(Promise.resolve());
-  const stateRef = useRef(state);
-  const shortcutsRef = useRef(componentShortcuts);
   const fileNameRef = useRef(fileName);
-  useEffect(() => {
-    stateRef.current = state;
-  }, [state]);
-  useEffect(() => {
-    shortcutsRef.current = componentShortcuts;
-  }, [componentShortcuts]);
   useEffect(() => {
     fileNameRef.current = fileName;
   }, [fileName]);
@@ -576,6 +688,180 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     toast(message, { duration: 2200 });
   }, []);
 
+  /** Dueño capturado al abrir el diálogo de nombre de «Guardar como…». */
+  const saveAsOwner = useRef<DocumentId | null>(null);
+  /** Revisión que se estaba guardando cuando se abrió ese diálogo. */
+  const saveAsRevision = useRef<number | null>(null);
+  /**
+   * Revisión vigente por documento: contenido más atajos, monótona. Se observa
+   * al capturar un guardado y otra vez al terminar, así una finalización vieja
+   * compara contra lo que realmente hay en pantalla.
+   */
+  const revisions = useRef<RevisionBook>(emptyRevisions());
+  /** Cierre pendiente: la pestaña sigue abierta hasta que el usuario decida. */
+  const [closeRequest, setCloseRequest] = useState<CloseRequest | null>(null);
+  const closeRequestRef = useRef<CloseRequest | null>(null);
+  /**
+   * Una corrida viva (o por arrancar) impide pasar a otro documento: cambiar de
+   * pestaña no puede detenerla. Un guardado en vuelo ya NO bloquea: la escritura
+   * termina en su destino capturado y sólo puede limpiar a su dueño.
+   */
+  const canTransferTabs = useCallback(
+    (action: string): boolean => {
+      if (!(running || startPending || startingRef.current)) return true;
+      flash(`no se puede ${action}: terminá o detené la simulación primero`, 'rechazo');
+      return false;
+    },
+    [running, startPending, flash],
+  );
+
+  /**
+   * Observa el contenido y los atajos del dueño y devuelve su revisión vigente.
+   * Síncrona y monótona: sirve para capturar antes de cualquier espera y para
+   * volver a comprobar después.
+   */
+  const revisionFor = useCallback((doc: OpenDocument): number => {
+    const observed = observeRevision(revisions.current, doc.id, doc.state.text, doc.bindings);
+    revisions.current = observed.book;
+    return observed.revision;
+  }, []);
+
+  /** Todo lo que identifica el guardado de un documento; nunca se relee después. */
+  const saveContextOf = useCallback(
+    (doc: OpenDocument): SaveContext => ({
+      documentId: doc.id,
+      revision: revisionFor(doc),
+      text: doc.state.text,
+      fileName: doc.name,
+      mode: doc.mode,
+      handle: doc.fileHandle,
+      sidecarHandle: doc.sidecarHandle,
+      bindings: doc.bindings,
+    }),
+    [revisionFor],
+  );
+
+  /** Contexto vigente del dueño, o `null` si ya no está abierto. */
+  const liveContext = useCallback(
+    (id: DocumentId): SaveContext | null => {
+      const doc = documentById(documentsRef.current, id);
+      return doc === null ? null : saveContextOf(doc);
+    },
+    [saveContextOf],
+  );
+
+  /**
+   * Qué documentos abiertos podrían ser dueños del destino elegido. La
+   * comparación la prueba el navegador (`isSameEntry`); si no puede, el destino
+   * queda sin prueba y no se sobrescribe.
+   */
+  const ownershipOfDestination = useCallback(
+    async (ownerId: DocumentId, destination: FileSystemFileHandle): Promise<DestinationOwnership> => {
+      const probes: DestinationProbe[] = [];
+      for (const id of documentsRef.current.ids) {
+        const doc = documentById(documentsRef.current, id);
+        if (doc === null) continue;
+        for (const owned of [doc.fileHandle, doc.sidecarHandle]) {
+          if (owned === null) continue;
+          probes.push({ ownerId: id, match: await sameEntry(owned, destination) });
+        }
+      }
+      return destinationOwnership(ownerId, probes);
+    },
+    [],
+  );
+
+  /**
+   * Descarta los transitorios de la vista: colocación, previews, cable a medio
+   * dibujar y estado efímero de la corrida. No toca el dibujo ni su historial.
+   */
+  const resetViewTransients = useCallback(() => {
+    setPlacing(null);
+    setPreview(null);
+    setWireStart(null);
+    setSnapshot(null);
+    setAccepted(null);
+    setFaultDialog(null);
+    setLastFault(null);
+    setHighlight(null);
+    setPressedRecords([]);
+    setProtectionStates({});
+    setTrippedProtections([]);
+    setChangeovers({});
+    lastEnergized.current = new Set();
+    lastRunKeyRef.current = null;
+    clearPulses();
+  }, [clearPulses]);
+
+  /**
+   * Enfoca una pestaña ya abierta. No vuelve a preguntar por la guardia: quien
+   * llama ya la evaluó (o es el final de un camino que la evaluó antes).
+   */
+  const focusTab = useCallback(
+    (id: DocumentId): void => {
+      if (documentsRef.current.activeId === id) return;
+      resetViewTransients();
+      setDocuments((docs) => selectDocument(docs, id));
+    },
+    [resetViewTransients],
+  );
+
+  /** Cambiar de pestaña: una corrida viva lo impide; un guardado en vuelo no. */
+  const selectTab = useCallback(
+    (id: DocumentId): void => {
+      if (documentsRef.current.activeId === id) return;
+      if (!canTransferTabs('cambiar de documento')) return;
+      focusTab(id);
+    },
+    [canTransferTabs, focusTab],
+  );
+
+  /**
+   * Quita una pestaña ya decidida: cerrar el activo elige la de la derecha y, si
+   * no hay, la de la izquierda; cerrar una de fondo no cambia la activa. Cerrar
+   * la última deja una vista en blanco utilizable.
+   */
+  const closeTarget = useCallback(
+    (id: DocumentId): void => {
+      revisions.current = forgetRevision(revisions.current, id);
+      // Cerrar una pestaña de fondo no toca la vista ni los transitorios de la
+      // activa: sólo se descartan cuando el cierre cambia lo que se muestra.
+      if (documentsRef.current.activeId === id) resetViewTransients();
+      setDocuments((docs) => {
+        const next = closeDocument(docs, id);
+        if (next.activeId !== null) return next;
+        return openDocumentTab(next, { state: createEditor(blankDocument()), name: DEFAULT_FILE_NAME }).state;
+      });
+    },
+    [resetViewTransients],
+  );
+
+  /**
+   * Pide cerrar una pestaña. Un documento sucio no se descarta por su cuenta: se
+   * abre la decisión Guardar / Descartar / Cancelar sobre ESA pestaña.
+   */
+  const requestClose = useCallback(
+    (id: DocumentId): void => {
+      const target = documentById(documentsRef.current, id);
+      if (target === null) return;
+      if (!canTransferTabs('cerrar un documento')) return;
+      if (!target.state.dirty) {
+        closeTarget(id);
+        return;
+      }
+      const request: CloseRequest = { id, name: target.name, step: 'choose', revision: revisionFor(target) };
+      closeRequestRef.current = request;
+      setCloseRequest(request);
+    },
+    [canTransferTabs, closeTarget, revisionFor],
+  );
+
+  const onViewChange = useCallback((view: { x: number; y: number; k: number }): void => {
+    const id = documentsRef.current.activeId;
+    if (id === null) return;
+    setDocuments((docs) => setDocumentViewport(docs, id, view));
+  }, []);
+
   /**
    * Giro o espejo con guardia: un componente con cables no se puede orientar.
    * Los bornes salen de los extremos de cable y el giro cambia la caja de
@@ -608,53 +894,47 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     armAudio();
   }, []);
 
+  /**
+   * Anexa un documento ya validado y lo activa. Es el único camino de
+   * apertura: input, selector, drop, ejemplos y «Nuevo» pasan por acá. Abrir no
+   * reemplaza ni guarda: agrega una pestaña y deja las demás intactas.
+   */
   const openText = useCallback(
     (
       text: string,
       name: string,
       handle: FileSystemFileHandle | null = null,
-      options: { bindings?: Record<string, string>; mode?: 'cade' | 'mixo' } = {},
+      options: { bindings?: Record<string, string>; mode?: DocumentMode } = {},
     ) => {
-      // Reemplazo de documento: la corrida viva pertenece al dibujo anterior.
-      // Se detiene y se invalida igual que un paro, y el registro arranca vacío:
-      // un arranque o un paso en vuelo no puede publicar estado de otro dibujo.
+      const mode = options.mode ?? 'cade';
+      const hash = drawingHash(text);
+      const bindings = options.bindings
+        ? writeComponentBindings(hash, options.bindings, { drawingHash: hash, sourceName: name }).bindings
+        : readBindingsForDocument(name, hash).bindings;
+      setDocuments(
+        (docs) =>
+          openDocumentTab(docs, {
+            state: createEditor(text),
+            name,
+            mode,
+            fileHandle: handle,
+            sidecarHandle: null,
+            bindings,
+            activeSheet: 0,
+            viewport: null,
+            rowVisibility: null,
+          }).state,
+      );
+      // Ninguna corrida puede estar viva acá (la guardia lo impide): se
+      // invalida igual lo que hubiera quedado en vuelo, para que una respuesta
+      // tardía no publique estado del dibujo anterior en el nuevo.
       session.stop();
       eventLogToken.current += 1;
       setRunning(false);
       setStartPending(false);
-      setSnapshot(null);
-      setAccepted(null);
-      setFaultDialog(null);
-      clearPulses();
-      setPressedRecords([]);
-      setProtectionStates({});
-      setTrippedProtections([]);
-      setChangeovers({});
-      lastEnergized.current = new Set();
-      setEventLog(emptyLog());
-      setEventLogHash(null);
-      setLocate(null);
-      const mode = options.mode ?? 'cade';
-      const hash = drawingHash(text);
-      setState(createEditor(text));
-      setRowVisibility(null);
-      setFileName(name);
-      setDocumentMode(mode);
-      if (options.bindings) {
-        setComponentShortcuts(writeComponentBindings(hash, options.bindings, { drawingHash: hash, sourceName: name }));
-      } else {
-        setComponentShortcuts(readBindingsForDocument(name, hash));
-      }
-      // El handle se reemplaza siempre: el documento que entra manda. Se pasa
-      // sólo al abrir un archivo; Nuevo y los ejemplos lo dejan en `null`.
-      fileHandle.current = handle;
-      sidecarHandle.current = null;
-      setActiveSheet(0);
-      setPlacing(null);
-      setPreview(null);
-      setFitToken((t) => t + 1);
+      resetViewTransients();
     },
-    [session, clearPulses],
+    [session, resetViewTransients],
   );
 
   /**
@@ -717,62 +997,72 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
    */
   const isValidOpenText = useCallback((text: string): boolean => canAttemptOpen(text), []);
 
-  /** Proyecto nuevo: si hay cambios sin guardar, primero pregunta. */
+  /** «Nuevo»: un dibujo en blanco independiente, por el mismo camino validado. */
   const newProject = useCallback(() => {
-    if (!state) return;
-    if (state.dirty && !window.confirm('Hay cambios sin guardar. ¿Empezar un proyecto nuevo igual?')) return;
-    openText(blankDocument(), DEFAULT_FILE_NAME);
+    if (!canTransferTabs('crear un proyecto nuevo')) return;
+    if (!openLoaded(blankDocument(), DEFAULT_FILE_NAME)) return;
     flash('proyecto nuevo', 'proyecto nuevo');
-  }, [state, openText, flash]);
+  }, [canTransferTabs, openLoaded, flash]);
 
   /**
-   * Escribe `text` en `handle` y deja la aplicación conforme: ese archivo pasa a
-   * ser el actual, la cabecera muestra su nombre y el documento queda limpio.
-   * Si la escritura falla no se adopta nada: el documento sigue sucio.
+   * Escribe el sidecar de atajos junto al destino. La primera vez pide el
+   * handle; después reescribe el mismo. Sin selectores, lo descarga.
    *
-   * Limpio sólo si el texto en pantalla es todavía el que se escribió: una
-   * edición tipeada mientras la escritura estaba en vuelo no está en el archivo,
-   * y bendecirla como guardada sería mentir sobre lo que hay en disco.
-   *
-   * Devuelve si el archivo se escribió: el drop de un `.cad` necesita saber si el
-   * proyecto quedó guardado antes de reemplazarlo.
-   */
-  /**
-   * Escribe el sidecar de atajos junto al `.cad`. La primera vez pide el
-   * destino; después reescribe el mismo handle. Sin selectores, lo descarga.
+   * Devuelve el handle que el destino deja reutilizable, o `null` si no hay uno.
+   * Adoptarlo es tarea de la finalización, la única que sabe si esta escritura
+   * sigue siendo la vigente del documento capturado.
    */
   const writeSidecar = useCallback(
-    async (text: string, cadName: string, bindings: Record<string, string>): Promise<void> => {
+    async (
+      ownerId: DocumentId,
+      text: string,
+      sidecar: FileSystemFileHandle | null,
+      cadName: string,
+      bindings: Readonly<Record<string, string>>,
+    ): Promise<FileSystemFileHandle | null> => {
       const hasBindings = Object.keys(bindings).length > 0;
-      if (!hasBindings && sidecarHandle.current === null) return;
+      if (!hasBindings && sidecar === null) return null;
       const hash = drawingHash(text);
       const metadata: ComponentShortcuts = { version: 2, drawingHash: hash, sourceName: cadName, bindings };
       writeComponentBindings(hash, bindings, { drawingHash: hash, sourceName: cadName });
       if (!hasFileSystemAccess()) {
         if (hasBindings) downloadSidecar(cadName, metadata);
-        return;
+        return sidecar;
       }
-      let handle = sidecarHandle.current;
+      let handle = sidecar;
       if (handle === null) {
         try {
           handle = await pickSidecarHandle(sidecarFileName(cadName));
         } catch {
           flash('el .cad se guardó sin los atajos: no se pudo abrir el selector del sidecar', 'error');
-          return;
+          return null;
         }
         if (handle === null) {
           flash('el .cad se guardó sin el archivo de atajos', 'error');
-          return;
+          return null;
         }
-        sidecarHandle.current = handle;
+      }
+      // Los atajos de otra pestaña no se pisan: el destino tiene que estar libre
+      // o ser el del propio documento, y sin prueba tampoco se escribe.
+      const ownership = await ownershipOfDestination(ownerId, handle);
+      if (!mayOverwrite(ownership)) {
+        flash(
+          ownership === 'other'
+            ? `el .cad se guardó sin los atajos: «${handle.name}» pertenece a otro documento abierto`
+            : `el .cad se guardó sin los atajos: no se pudo comprobar que «${handle.name}» no sea de otra pestaña`,
+          'error',
+        );
+        return sidecar;
       }
       try {
         await writeHandle(handle, serializeSidecar(metadata));
+        return handle;
       } catch {
         flash('el .cad se guardó pero falló la escritura de los atajos', 'error');
+        return sidecar;
       }
     },
-    [flash],
+    [flash, ownershipOfDestination],
   );
 
   const exportComponentShortcuts = useCallback((): void => {
@@ -813,118 +1103,155 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     input.click();
   }, [importSidecarFile]);
 
+  /**
+   * Escribe la revisión capturada en el destino capturado. Devuelve el desenlace
+   * y la identidad del sidecar que ese destino aporta; adoptar handle, nombre y
+   * marca de limpio es tarea de la finalización, que es la única que sabe si la
+   * captura sigue vigente.
+   *
+   * Antes de tocar el archivo se comprueba que el destino no pertenezca a otra
+   * pestaña abierta: pisar el archivo de otro documento perdería datos que el
+   * usuario no eligió perder. Se escriben los MISMOS bytes que se verificaron; no
+   * se vuelve a serializar después de la comprobación.
+   */
   const writeDocument = useCallback(
-    async (handle: FileSystemFileHandle, text: string): Promise<SaveOutcome> => {
-      const native = isMixoFileName(handle.name);
-      const hash = drawingHash(text);
-      const bindings = componentShortcuts.bindings;
-      // Se escriben los MISMOS bytes que se verificaron; no se vuelve a
-      // serializar después de la comprobación.
+    async (
+      capture: SaveSnapshot,
+      destination: FileSystemFileHandle,
+      sidecar: FileSystemFileHandle | null,
+    ): Promise<SaveWritten> => {
+      const ownership = await ownershipOfDestination(capture.documentId, destination);
+      if (!mayOverwrite(ownership)) {
+        flash(
+          ownership === 'other'
+            ? `no se guardó: «${destination.name}» pertenece a otro documento abierto`
+            : `no se guardó: no se pudo comprobar que «${destination.name}» no pertenezca a otro documento abierto`,
+          'error',
+        );
+        return { outcome: 'failed', sidecarHandle: null };
+      }
+      // Los atajos son los capturados al empezar, aunque la pestaña visible haya
+      // cambiado o el editor haya seguido trabajando.
+      const native = isMixoFileName(destination.name);
+      const hash = drawingHash(capture.text);
+      const bindings = capture.bindings;
       const payload = buildVerifiedDocumentBytes({
-        drawing: text,
+        drawing: capture.text,
         native,
         ...(native
           ? {
-              keys: serializeSidecar({ version: 2, drawingHash: hash, sourceName: handle.name, bindings }),
-              manifest: { format: 'cademixo' as const, version: 1 as const, sourceName: handle.name },
+              keys: serializeSidecar({ version: 2, drawingHash: hash, sourceName: destination.name, bindings }),
+              manifest: { format: 'cademixo' as const, version: 1 as const, sourceName: destination.name },
             }
           : {}),
       });
       if (payload === null) {
         flash('no se guardó: la revisión no coincide con los bytes a escribir', 'error');
-        return 'failed';
+        return { outcome: 'failed', sidecarHandle: null };
       }
       // El adaptador conserva primero la generación previa, escribe y espera
       // el cierre, y confirma por relectura antes de rotar las copias.
-      const published = await publishRevision({ handle, bytes: payload.bytes, store: recoveryStore });
+      const published = await publishRevision({ handle: destination, bytes: payload.bytes, store: recoveryStore });
       if (!published.ok) {
         const advice =
           published.reason === 'preserve-failed'
             ? ' no se tocó el archivo; probá Guardar como…'
             : '';
         flash(`no se guardó: ${published.detail}.${advice}`, 'error');
-        return 'failed';
+        return { outcome: 'failed', sidecarHandle: null };
       }
-      writeComponentBindings(hash, bindings, { drawingHash: hash, sourceName: handle.name });
-      if (native) {
-        // Todo vive adentro del `.mixo`; el sidecar hermano deja de tener sentido.
-        sidecarHandle.current = null;
-      } else {
-        await writeSidecar(text, handle.name, bindings);
-      }
-      // La identidad del documento la adopta `saveDocument` sólo si esta
-      // escritura sigue siendo la revisión actual al terminar.
-      return 'confirmed';
+      writeComponentBindings(hash, bindings, { drawingHash: hash, sourceName: destination.name });
+      // Todo vive adentro del `.mixo`: el sidecar hermano deja de tener sentido.
+      const written = native
+        ? null
+        : await writeSidecar(capture.documentId, capture.text, sidecar, destination.name, bindings);
+      return { outcome: 'confirmed', sidecarHandle: written };
     },
-    [flash, componentShortcuts, writeSidecar],
+    [flash, ownershipOfDestination, writeSidecar],
   );
 
   /**
-   * «Guardar» y «Guardar como…».
+   * «Guardar» y «Guardar como…» para UNA pestaña concreta.
    *
    * `'save'` puede reescribir el archivo abierto; `'save-as'` siempre pide
    * destino (o descarga). La validación va primero: escribir sobre el archivo
    * del usuario es irreversible, así que un documento que no re-parsea igual no
    * se escribe por ningún camino.
+   *
+   * Todo lo que identifica el guardado se captura ANTES del primer selector o
+   * espera: dueño, revisión, texto, nombre, modo, handles y atajos inmutables. Un
+   * selector que responde tarde no escribe en otra pestaña ni en otra revisión, y
+   * una escritura en curso termina en su destino capturado pero sólo adopta
+   * handle y limpia la marca si su dueño sigue siendo el capturado.
    */
-  const saveDocument = useCallback(
-    async (mode: 'save' | 'save-as', targetArg?: 'cade' | 'mixo'): Promise<SaveOutcome> => {
-      const doc = stateRef.current;
-      if (!doc) return 'failed';
-      const target = targetArg ?? documentMode;
-      if (!roundTrips(doc.text)) {
+  const saveDocumentFor = useCallback(
+    async (
+      ownerId: DocumentId | null,
+      mode: 'save' | 'save-as',
+      targetArg?: 'cade' | 'mixo',
+    ): Promise<SaveResolution> => {
+      const owner = ownerId === null ? null : documentById(documentsRef.current, ownerId);
+      if (owner === null) return { outcome: 'failed', applied: false, unchanged: false };
+      const target = targetArg ?? owner.mode;
+      if (!roundTrips(owner.state.text)) {
         flash('no se guardó: el documento no re-parsea igual', 'error');
-        return 'failed';
+        return { outcome: 'failed', applied: false, unchanged: false };
       }
-      const text = doc.text;
+      const capture = beginSave(saveContextOf(owner), saveSequence.current + 1);
+      saveSequence.current = capture.sequence;
       // «Guardar como…» NUNCA reescribe el archivo abierto, aunque haya handle:
       // siempre pide destino (o abre el diálogo de nombre en el fallback).
-      const openHandle = mode === 'save' ? fileHandle.current : null;
+      const openHandle = mode === 'save' ? capture.handle : null;
       const action = planSaveAction({
         hasHandle: openHandle !== null,
         browserSupportsPickers: hasFileSystemAccess(),
       });
 
-      let handle: FileSystemFileHandle | null = openHandle;
+      let destination = openHandle;
+      let sidecar = capture.sidecarHandle;
       if (action === 'pick-location') {
         // Se sugiere el `.cad` normalizado; el nombre que queda en pantalla es
         // el del archivo que el usuario eligió.
         try {
-          handle = await pickSaveHandle(suggestedSaveName(fileNameRef.current, target === 'mixo'), target === 'mixo');
+          destination = await pickSaveHandle(suggestedSaveName(capture.fileName, target === 'mixo'), target === 'mixo');
         } catch {
           flash('no se guardó: no se pudo abrir el selector de destino', 'error');
-          return 'failed';
+          return { outcome: 'failed', applied: false, unchanged: false };
         }
-        if (handle === null) {
+        if (destination === null) {
           flash('no se guardó: no se eligió destino', 'error');
-          return 'cancelled';
+          return { outcome: 'cancelled', applied: false, unchanged: false };
         }
-        // Otro archivo es otro sidecar: se vuelve a pedir destino.
-        sidecarHandle.current = null;
+        // El selector pudo tardar: si el documento cambió o se cerró mientras
+        // estaba abierto, el destino elegido ya no corresponde a esta revisión.
+        if (!isLiveSource(capture, liveContext(capture.documentId))) {
+          flash('no se guardó: el documento cambió mientras se elegía el destino', 'error');
+          return { outcome: 'cancelled', applied: false, unchanged: false };
+        }
+        // Otro archivo es otro sidecar: ese destino lo elige su propio guardado.
+        sidecar = null;
       }
 
       // Sin selectores, «Guardar como…» pregunta el nombre en un diálogo propio.
       if (action === 'download' && mode === 'save-as') {
+        saveAsOwner.current = capture.documentId;
+        saveAsRevision.current = capture.revision;
         setSaveAsTarget(target);
         setSaveAsOpen(true);
-        return 'cancelled';
+        return { outcome: 'cancelled', applied: false, unchanged: true };
       }
 
-      const native = handle ? isMixoFileName(handle.name) : target === 'mixo';
-      const name = handle ? handle.name : suggestedSaveName(fileNameRef.current, native);
-      const snapshot = beginSave(
-        { text, fileName: name, handle, bindings: shortcutsRef.current.bindings },
-        ++saveSequence.current,
-      );
+      const native = destination ? isMixoFileName(destination.name) : target === 'mixo';
+      const name = destination ? destination.name : suggestedSaveName(capture.fileName, native);
 
-      // Dos guardados seguidos se escriben en orden: una finalización anterior
-      // no puede sobrescribir la revisión posterior aunque termine más tarde.
-      const run = async (): Promise<SaveOutcome> => {
-        if (handle) return writeDocument(handle, text);
-        const hash = drawingHash(text);
-        const bindings = shortcutsRef.current.bindings;
+      // Dos guardados seguidos se escriben en orden: una finalización anterior no
+      // puede sobrescribir la revisión posterior aunque termine más tarde.
+      const run = async (): Promise<SaveWritten> => {
+        if (destination !== null) return writeDocument(capture, destination, sidecar);
+        const hash = drawingHash(capture.text);
+        const bindings = capture.bindings;
         const payload = buildVerifiedDocumentBytes({
-          drawing: text,
+          drawing: capture.text,
           native,
           ...(native
             ? {
@@ -935,75 +1262,137 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
         });
         if (payload === null) {
           flash('no se guardó: la revisión no coincide con los bytes a descargar', 'error');
-          return 'failed';
+          return { outcome: 'failed', sidecarHandle: sidecar };
         }
         downloadBytes(payload.bytes, name);
         if (native) {
-          sidecarHandle.current = null;
-        } else {
-          await writeSidecar(text, name, bindings);
+          // Todo vive adentro del `.mixo` descargado: el sidecar hermano deja de
+          // tener sentido para este documento.
+          updateDoc(capture.documentId, (doc) => (doc.sidecarHandle === null ? doc : { ...doc, sidecarHandle: null }));
+          writeComponentBindings(hash, bindings, { drawingHash: hash, sourceName: name });
+          return { outcome: 'download-started', sidecarHandle: null };
         }
+        const written = await writeSidecar(capture.documentId, capture.text, sidecar, name, bindings);
         writeComponentBindings(hash, bindings, { drawingHash: hash, sourceName: name });
-        return 'download-started';
+        return { outcome: 'download-started', sidecarHandle: written };
       };
       const chained = saveChain.current.then(run, run);
       saveChain.current = chained.catch(() => {});
-      const outcome = await chained;
+      const written = await chained;
 
-      const current: SaveContext = {
-        text: stateRef.current?.text ?? '',
-        fileName: completionName(outcome, name, fileNameRef.current),
-        handle: completionHandle(outcome, handle, fileHandle.current),
-        bindings: shortcutsRef.current.bindings,
-      };
-      if (isCurrentSave(snapshot, outcome, current, saveSequence.current)) {
-        if (outcome === 'confirmed' && handle) {
-          fileHandle.current = handle;
-          setFileName(handle.name);
-          setDocumentMode(isMixoFileName(handle.name) ? 'mixo' : 'cade');
-          setState((s) => (s ? markSaved(s) : s));
+      // La comparación final usa el estado del DUEÑO capturado, no el de la
+      // pestaña visible: una finalización vieja no limpia otro documento.
+      const live = liveContext(capture.documentId);
+      const unchanged = isLiveSource(capture, live);
+      const applied = isCurrentSave(capture, written.outcome, live, saveSequence.current);
+      if (applied) {
+        const adopted = destination;
+        if (adopted !== null) {
+          updateDoc(capture.documentId, (doc) => ({
+            ...doc,
+            fileHandle: adopted,
+            name: adopted.name,
+            mode: isMixoFileName(adopted.name) ? 'mixo' : 'cade',
+            sidecarHandle: written.sidecarHandle,
+            state: markSaved(doc.state),
+          }));
           cue('guardar');
         }
-      } else if (outcome === 'download-started') {
+      } else if (written.outcome === 'download-started') {
         flash(`descarga iniciada: ${name}; el archivo aún no está confirmado`);
       }
-      return outcome;
+      return { outcome: written.outcome, applied, unchanged };
     },
-    [flash, writeDocument, writeSidecar, documentMode],
+    [flash, saveContextOf, liveContext, writeDocument, writeSidecar, updateDoc],
   );
 
-  const canOpenFile = useCallback(
-    async (name: string): Promise<boolean> => {
-      if (state !== null && state.dirty) {
-        const wantsSave = window.confirm(
-          `Hay cambios sin guardar en «${fileName}». ¿Guardar antes de abrir «${name}»?`,
-        );
-        if (!wantsSave) return false;
-        const outcome = await saveDocument('save');
-        // Una descarga iniciada entrega una copia al navegador: autoriza a
-        // reemplazar el documento, pero no afirma que el archivo fue escrito.
-        if (outcome !== 'confirmed' && outcome !== 'download-started') {
-          flash('no se cargó: el proyecto no se guardó', 'error');
-          return false;
-        }
+  /** «Guardar» y «Guardar como…» de la pestaña visible. */
+  const saveDocument = useCallback(
+    async (mode: 'save' | 'save-as', targetArg?: 'cade' | 'mixo'): Promise<SaveOutcome> =>
+      (await saveDocumentFor(documentsRef.current.activeId, mode, targetArg)).outcome,
+    [saveDocumentFor],
+  );
+
+  /**
+   * Decide el cierre pendiente de una pestaña sucia.
+   *
+   * `descartar` cierra sólo el objetivo nombrado. `guardar` cierra únicamente
+   * con un guardado confirmado de la revisión sin cambios; si el navegador sólo
+   * inició una descarga, se avisa que el archivo no está confirmado y se pide un
+   * «sí» aparte. Cancelar, un guardado fallido o cancelado, o ediciones
+   * posteriores a la captura dejan la pestaña abierta y sucia.
+   */
+  const resolveCloseRequest = useCallback(
+    async (choice: CloseChoice): Promise<void> => {
+      const request = closeRequestRef.current;
+      if (request === null) return;
+      const decide = (next: CloseRequest | null): void => {
+        closeRequestRef.current = next;
+        setCloseRequest(next);
+      };
+      if (choice === 'cancelar') {
+        decide(null);
+        return;
       }
-      return true;
+      const live = documentById(documentsRef.current, request.id);
+      if (live === null) {
+        decide(null);
+        return;
+      }
+      if (choice === 'descartar') {
+        // La confirmación se dio sobre una revisión concreta: si el documento
+        // cambió mientras el aviso estaba abierto, lo nuevo no se pierde.
+        if (request.step === 'unconfirmed' && revisionFor(live) !== request.revision) {
+          flash(`no se cerró «${request.name}»: cambió mientras decidías`, 'rechazo');
+          decide(null);
+          return;
+        }
+        decide(null);
+        closeTarget(request.id);
+        return;
+      }
+      // «Guardar» guarda ESA pestaña, no la que esté visible. La decisión usa lo
+      // que el guardado afirma de sí mismo: el estado de React puede llegar un
+      // render después del await.
+      const resolution = await saveDocumentFor(request.id, 'save');
+      const decision = resolveClose('guardar', {
+        save: resolution.outcome,
+        unchanged: resolution.unchanged,
+        clean: resolution.applied,
+      });
+      if (decision.askUnconfirmedDownload) {
+        decide({ ...request, step: 'unconfirmed', revision: request.revision });
+        return;
+      }
+      decide(null);
+      if (decision.close) {
+        closeTarget(request.id);
+        return;
+      }
+      if (resolution.outcome === 'failed' || resolution.outcome === 'cancelled') return;
+      flash(`no se cerró «${request.name}»: el guardado no confirmó esta revisión`, 'rechazo');
     },
-    [state, fileName, saveDocument, flash],
+    [closeTarget, flash, revisionFor, saveDocumentFor],
   );
 
   /**
    * Abrir: con selectores se conserva el handle para poder reescribir después
    * ese mismo archivo. Sin soporte queda el input oculto de siempre.
    *
+   * Abrir nunca reemplaza ni guarda: anexa una pestaña y deja las demás como
+   * estaban, incluida su marca de cambios. Por eso ya no hay pregunta previa por
+   * un documento sucio; la decisión vive en el cierre de esa pestaña.
+   *
    * Cancelar es silencio; que el selector no se pueda abrir es otra cosa y se
    * avisa, porque si no el usuario ve que no pasa nada y no sabe por qué.
    */
   const openDocument = useCallback(async (): Promise<void> => {
     if (!hasFileSystemAccess()) {
+      if (!canTransferTabs('abrir otro documento')) return;
       fileInput.current?.click();
       return;
     }
+    if (!canTransferTabs('abrir otro documento')) return;
     let picked: Awaited<ReturnType<typeof pickOpenHandle>>;
     try {
       picked = await pickOpenHandle();
@@ -1012,39 +1401,47 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
       return;
     }
     if (!picked) return;
+    // Dos selecciones de la MISMA entrada escribible no crean dos escritores:
+    // se enfoca la pestaña que ya la tiene. La igualdad la prueba el navegador.
+    const sameWriter = await findWriterFor(documentsRef.current, picked.handle);
+    if (sameWriter !== null) {
+      if (!canTransferTabs('enfocar el documento ya abierto')) return;
+      focusTab(sameWriter);
+      toast(`«${documentById(documentsRef.current, sameWriter)?.name ?? ''}» ya está abierto`);
+      return;
+    }
+    if (!canTransferTabs('abrir otro documento')) return;
     const { text, name } = await loadFile(picked.file);
     if (!isValidOpenText(text)) {
       flash('no se cargó: el archivo no parece un esquema CADe_SIMU', 'error');
       return;
     }
-    if (!(await canOpenFile(name))) return;
     if (!openLoaded(text, name, picked.handle)) return;
     cue('abrir archivo');
-  }, [openLoaded, isValidOpenText, flash, canOpenFile]);
+  }, [openLoaded, isValidOpenText, flash, canTransferTabs, focusTab]);
 
   /**
    * Drop de un archivo CADe sobre la app (S1). La extensión no importa: se
    * valida el contenido, así también entra un `.cad` renombrado.
    *
-   * Si el documento abierto tiene cambios sin guardar, primero se pregunta por
-   * guardarlo: reemplazarlo sin más tiraría trabajo que el usuario no eligió
-   * descartar. Cancelar deja todo como estaba, y si el guardado no se pudo
-   * hacer, el archivo arrastrado tampoco se abre, porque abrirlo es justamente
-   * lo que destruye.
+   * Abrir anexa: el documento que ya estaba abierto conserva sus cambios y su
+   * marca. Descartar trabajo es una decisión del cierre de esa pestaña, no un
+   * efecto colateral de abrir otro archivo.
    */
   const openDropped = useCallback(
     async (file: File): Promise<void> => {
+      if (!canTransferTabs('abrir otro documento')) return;
       const { text, name } = await loadFile(file);
       if (!isValidOpenText(text)) {
         flash('no se cargó: el archivo no parece un esquema CADe_SIMU', 'error');
         return;
       }
-      if (!(await canOpenFile(name))) return;
+      if (!canTransferTabs('abrir otro documento')) return;
       if (!openLoaded(text, name)) return;
       cue('abrir archivo');
       toast(`abierto ${name}`);
     },
-    [flash, canOpenFile, openLoaded, isValidOpenText],
+    [flash, openLoaded, isValidOpenText, canTransferTabs],
   );
 
   /**
@@ -1060,17 +1457,29 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   const saveAsConfirmed = useCallback(
     (chosen: string): void => {
       setSaveAsOpen(false);
-      if (!state) return;
-      if (!roundTrips(state.text)) {
+      // El diálogo pertenece a la pestaña que lo abrió, aunque el foco haya
+      // cambiado mientras estaba visible.
+      const ownerId = saveAsOwner.current;
+      if (ownerId === null) return;
+      const owner = documentById(documentsRef.current, ownerId);
+      if (owner === null) return;
+      // La descarga es de la revisión que se estaba guardando: si el documento
+      // cambió mientras el diálogo estaba abierto, no se descarga otra cosa.
+      const revision = saveAsRevision.current;
+      if (revision === null || revisionFor(owner) !== revision) {
+        flash('no se guardó: el documento cambió mientras se elegía el nombre', 'error');
+        return;
+      }
+      if (!roundTrips(owner.state.text)) {
         flash('no se guardó: el documento no re-parsea igual', 'error');
         return;
       }
       const name = normalizeSaveName(chosen);
       if (name === null) return;
-      const text = state.text;
+      const text = owner.state.text;
       const native = isMixoFileName(name);
       const hash = drawingHash(text);
-      const bindings = componentShortcuts.bindings;
+      const bindings = owner.bindings;
       const payload = buildVerifiedDocumentBytes({
         drawing: text,
         native,
@@ -1089,14 +1498,14 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
       saveSequence.current += 1;
       downloadBytes(payload.bytes, name);
       if (native) {
-        sidecarHandle.current = null;
+        updateDoc(ownerId, (doc) => (doc.sidecarHandle === null ? doc : { ...doc, sidecarHandle: null }));
       } else {
-        void writeSidecar(text, name, bindings);
+        void writeSidecar(ownerId, text, owner.sidecarHandle, name, bindings);
       }
       writeComponentBindings(hash, bindings, { drawingHash: hash, sourceName: name });
       flash(`descarga iniciada: ${name}; el archivo aún no está confirmado`);
     },
-    [state, flash, componentShortcuts, writeSidecar],
+    [flash, revisionFor, updateDoc, writeSidecar],
   );
 
   /** Abre el inventario de copias; nunca modifica el archivo del documento. */
@@ -1151,18 +1560,41 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     }
   }, [state, fileName, flash]);
 
+  /**
+   * Arranque con el primer ejemplo. StrictMode monta los efectos dos veces:
+   * abrir anexa, así que la muestra se pide una sola vez por sesión de montaje.
+   */
+  const sampleStarted = useRef(false);
   useEffect(() => {
-    void loadSample(SAMPLES[0]!).then((text) => openText(text, SAMPLES[0]!.name));
-  }, [openText]);
+    if (sampleStarted.current) return;
+    sampleStarted.current = true;
+    void loadSample(SAMPLES[0]!).then((text) => {
+      if (!openLoaded(text, SAMPLES[0]!.name)) flash('no se cargó el ejemplo de arranque', 'error');
+    });
+  }, [openLoaded, flash]);
 
   const project = useMemo(() => (state ? projectOf(state) : null), [state]);
+  /**
+   * Hoja activa del documento, limitada a las que el dibujo realmente tiene:
+   * una hoja que ya no existe no puede quedar seleccionada.
+   */
+  const activeSheet = clampSheet(activeDoc?.activeSheet ?? 0, project?.sheets.length ?? 0);
+  const setActiveSheet = useCallback(
+    (index: number): void => {
+      setDocuments((docs) => {
+        if (docs.activeId === null) return docs;
+        return setDocumentSheet(docs, docs.activeId, index, project?.sheets.length ?? 0);
+      });
+    },
+    [project?.sheets.length],
+  );
 
   const display = useMemo(() => {
     if (!state || !preview) return project;
     return projectOf(applyDrag(state, preview));
   }, [state, preview, project]);
 
-  const sheet = display?.sheets[Math.min(activeSheet, display.sheets.length - 1)];
+  const sheet = display?.sheets[activeSheet];
   const records = useMemo(() => {
     if (!display || !sheet) return [];
     return display.records.slice(sheet.startRecord, sheet.endRecord);
@@ -1512,11 +1944,11 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
 
   // Editar el esquema invalida un corte de simulación previo: el aviso dejaría
   // de describir el dibujo actual y la marca quedaría en un punto ya movido.
+  // La marca de «Ir» no se borra acá: cada documento la guarda con la revisión
+  // en la que se pidió, y sólo se dibuja si el texto sigue siendo ése.
   useEffect(() => {
     setLastFault(null);
     setHighlight(null);
-    // La marca de «Ir» señala un punto de la revisión anterior.
-    setLocate(null);
   }, [state?.text]);
 
   /**
@@ -1556,11 +1988,21 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     [irARegistro],
   );
 
-  /** Cambiar de hoja a mano descarta la marca de «Ir» de la hoja anterior. */
-  const cambiarHoja = useCallback((index: number): void => {
-    setLocate(null);
-    setActiveSheet(index);
-  }, []);
+  /**
+   * Cambiar de hoja a mano descarta la marca de «Ir» de la hoja anterior y
+   * cancela colocación, previews y cable a medio dibujar: nada pendiente de la
+   * hoja oculta puede caer sobre la visible.
+   */
+  const cambiarHoja = useCallback(
+    (index: number): void => {
+      setLocate(null);
+      setPlacing(null);
+      setPreview(null);
+      setWireStart(null);
+      setActiveSheet(index);
+    },
+    [setLocate, setActiveSheet],
+  );
 
   /**
    * Aviso de arranque: usa el MISMO resultado que el badge (este `step`), no un
@@ -1723,9 +2165,10 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     }
     if (startingRef.current) return;
     startingRef.current = true;
-    // Token del documento al arrancar: si el dibujo se reemplaza mientras el
-    // motor responde, este arranque no abre un registro del documento ajeno.
+    // Token y dueño del documento al arrancar: si el dibujo se reemplaza
+    // mientras el motor responde, este arranque no abre un registro ajeno.
     const token = eventLogToken.current;
+    const ownerId = documentsRef.current.activeId;
     try {
       setFaultDialog(null);
       // Un nuevo arranque invalida el corte anterior y su marca en el lienzo.
@@ -1763,8 +2206,13 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
       setRunning(true);
       // Registro nuevo sólo en el arranque aceptado: un intento fallido o viejo
       // no borra el registro anterior, que sigue disponible para inspección.
-      setEventLog(beginLog(performance.now(), { energized: [], tripped: [], fault: null }));
-      setEventLogHash(state ? drawingHash(state.text) : null);
+      // Se escribe por dueño: un arranque en vuelo nunca abre el registro de
+      // otra pestaña.
+      updateDoc(ownerId, (doc) => ({
+        ...doc,
+        eventLog: beginLog(performance.now(), { energized: [], tripped: [], fault: null }),
+        eventLogHash: drawingHash(doc.state.text),
+      }));
       cue('simulación inicia');
       // El aviso lo da el efecto, con el primer paso aceptado por la sesión: el
       // mismo resultado que muestra el badge del pie.
@@ -2103,6 +2551,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
       !titleBlockOpen &&
       !propertiesOpen &&
       !saveAsOpen &&
+      closeRequest === null &&
       faultDialog === null,
     [
       state,
@@ -2117,6 +2566,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
       titleBlockOpen,
       propertiesOpen,
       saveAsOpen,
+      closeRequest,
       faultDialog,
     ],
   );
@@ -2285,6 +2735,14 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     eventLog.events.length > 0 &&
     eventLogHash !== null &&
     eventLogHash === drawingHash(state.text);
+  /**
+   * Marca de «Ir» del documento visible: sólo se dibuja si la revisión que la
+   * pidió sigue siendo el texto actual. La marca de A no aparece en B.
+   */
+  const locate =
+    activeDoc?.locate != null && activeDoc.locate.revision === state.text
+      ? { ids: [...activeDoc.locate.ids] }
+      : null;
   const componentCount = project.records.filter((r) => r.kind === 'component').length;
   const wireCount = project.records.filter((r) => r.kind === 'connection').length;
 
@@ -2380,7 +2838,10 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
                           <MenubarItem
                             key={s.name}
                             onSelect={() => {
-                              void loadSample(s).then((text) => openText(text, s.name));
+                              if (!canTransferTabs('abrir un ejemplo')) return;
+                              void loadSample(s).then((text) => {
+                                if (openLoaded(text, s.name)) cue('abrir archivo');
+                              });
                             }}
                           >
                             {s.label}
@@ -2662,12 +3123,13 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
               const file = e.target.files?.[0];
               if (!file) return;
               void (async () => {
+                if (!canTransferTabs('abrir otro documento')) return;
                 const { text, name } = await loadFile(file);
                 if (!isValidOpenText(text)) {
                   flash('no se cargó: el archivo no parece un esquema CADe_SIMU', 'error');
                   return;
                 }
-                if (!(await canOpenFile(name))) return;
+                if (!canTransferTabs('abrir otro documento')) return;
                 if (!openLoaded(text, name)) return;
                 cue('abrir archivo');
               })();
@@ -2675,14 +3137,18 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
             }}
           />
 
-          <span className="max-w-[200px] shrink-0 truncate font-mono text-[11px] text-muted-foreground">{fileName}</span>
+          <DocumentTabs
+            documents={documents.ids.map((id) => documents.byId[id]!)}
+            activeId={documentId}
+            onSelect={selectTab}
+            onClose={requestClose}
+          />
+
           {documentMode === 'mixo' && (
-            <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
+            <Badge variant="secondary" className="h-4 shrink-0 px-1.5 text-[10px]">
               cadeMixo
             </Badge>
           )}
-
-          <div className="flex-1" />
 
           <Tooltip>
             <TooltipTrigger asChild>
@@ -2816,7 +3282,12 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
           </Button>
         </header>
 
-        <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          id="documento-activo"
+          role="tabpanel"
+          aria-label={`Documento ${fileName}`}
+          className="relative flex min-h-0 flex-1 flex-col"
+        >
           {/* La paleta va arriba en horizontal y a la izquierda del lienzo en
               vertical: es la misma pieza, cambia sólo dónde se monta. */}
           {settings.paneles === 'horizontal' && palette}
@@ -2854,6 +3325,10 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
                   placing={placing}
                   fitToken={fitToken}
                   sheetFitToken={sheetFitToken}
+                  view={activeDoc?.viewport ?? null}
+                  viewKey={documentId ?? 'sin-documento'}
+                  transientKey={`${documentId ?? 'sin-documento'}:${activeSheet}`}
+                  onViewChange={onViewChange}
                   titleLayout={titleLayout}
                   showTitleBlock={!titleBlockHidden}
                   onSelect={onSelect}
@@ -3095,6 +3570,55 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
         onOpenChange={setConnectionsOpen}
         records={records}
       />
+
+      {/* Cierre de una pestaña con cambios: Guardar / Descartar / Cancelar. */}
+      <Dialog
+        open={closeRequest !== null}
+        onOpenChange={(next) => {
+          if (next) return;
+          closeRequestRef.current = null;
+          setCloseRequest(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {closeRequest?.step === 'unconfirmed'
+                ? 'La descarga no está confirmada'
+                : 'Cerrar con cambios sin guardar'}
+            </DialogTitle>
+            <DialogDescription>
+              {closeRequest?.step === 'unconfirmed'
+                ? `El navegador inició la descarga de «${closeRequest.name}», pero no confirma que el archivo se haya escrito. Si descartás el documento, la copia en memoria se pierde y sólo queda esa descarga.`
+                : `«${closeRequest?.name ?? ''}» tiene cambios sin guardar. Guardá una copia antes de cerrarlo o descartá esos cambios.`}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            {closeRequest?.step === 'unconfirmed' ? (
+              <>
+                <Button size="sm" variant="secondary" onClick={() => void resolveCloseRequest('cancelar')}>
+                  Volver al documento
+                </Button>
+                <Button size="sm" onClick={() => void resolveCloseRequest('descartar')}>
+                  Descartar de todos modos
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button size="sm" variant="secondary" onClick={() => void resolveCloseRequest('cancelar')}>
+                  Cancelar
+                </Button>
+                <Button size="sm" variant="secondary" onClick={() => void resolveCloseRequest('descartar')}>
+                  Descartar
+                </Button>
+                <Button size="sm" onClick={() => void resolveCloseRequest('guardar')}>
+                  Guardar
+                </Button>
+              </>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <SaveAsDialog
         open={saveAsOpen}

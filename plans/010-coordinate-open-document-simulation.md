@@ -1,164 +1,130 @@
-# Plan 010 — Coordinate simulation across open documents
+# Plan 010 — Open independent CAD documents and navigate their sheets
 
-**Status:** TODO
-**Priority:** P1
-**Effort:** L
-**Depends on:** 008 (App simulation through the engine port); 009 (managed executor lifecycle and opt-in Rust test adapter)
+**Start now:** verify the existing document tabs and save boundaries, then give active-document simulation the same ownership. **Do not ship all-documents simulation or cross-document input sharing until the Windows D1 gate passes.** H1/H2 do not block this work; they block any change to cross-sheet electrical behavior.
 
-## Objective
+| Status | Priority | Effort / risk | Depends on | Planned against |
+|---|---|---|---|---|
+| IN PROGRESS — Cuts 1–2 implemented locally; Cut 3 pending; Cut 4 blocked on D1 | P1 | L / high (document ownership, save integrity, async simulation) | 008/009 engine/session; preserve delivered 011 panels | Closure checked against `bfc1c42`; original plan against `a163641` |
 
-Add an explicit **Simulate all open documents** workflow without merging files into one electrical circuit. Each document keeps its own records, network, engine session, revision, result, and faults. In that mode, manually operated apparatuses with the same literal designator may receive the same user action, matching the behavior observed in CADe_SIMU. A coil energized in one file must not energize a same-designator contact in another file.
+## Closure handoff
 
-TypeScript remains the default engine. This plan adds document orchestration and verified input propagation; it does not change the v1 engine wire protocol or electrical solver rules.
+Start the remaining **active-document simulation** work now. Run the **Windows D1 validation** independently; it gates only all-documents simulation. Do not redo the tab or save implementation unless verification exposes a concrete defect.
 
-## Decision from the Windows evidence
-
-The D1 run supports two distinct kinds of state:
-
-| State | Scope in this plan | Evidence / rule |
+| Work unit | Owner and next action | Exit evidence |
 |---|---|---|
-| Operator action on a maintained switch or protection | Broadcast in **Simulate all open documents** to compatible apparatuses with the same non-empty literal designator | CADe changed `S_TEST` and `Q1` in the other open files after a click. |
-| Electrical solver output (coil/contact conduction, network reachability, faults) | Local to one document | A's energized `-K_TEST` did not close B's `-K_TEST` contact or light B's `H_TEST`. Never merge cross-file networks or solver state. |
-| Sheet geometry, same-coordinate endpoints, equal designators across sheets | No new behavior | H1/H2 have not been verified. Preserve current per-sheet behavior. |
+| 010-A — Verify the editor release (Cuts 1–2) | Executor: use `bfc1c42` or its verified successor. Run the existing focused unit/browser gates, then manually open CEJ (two sheets) and a second CAD. Switch tabs with unsaved edits; verify keyboard navigation, independent sheet/view restoration, cancel and dirty close, and save a copy while CEJ's second sheet is selected. | Reopened copy contains both sheets; navigation alone does not write or dirty either file; save/close affects only its owner. Record SHA, browser, viewport, fixtures, and results. Opening multiple CADs alone is not the gate. |
+| 010-B — Finish Cut 3 | Executor: add owner-keyed runtime and engine/network factory, then wire the existing Play/Stop and Plan 011 consumers. Keep one active run for now. | Start A, view B, and confirm A keeps running without affecting B. Stop from B. Hold and release both successful and failed replies from A after Stop/restart; neither may update B or stop a newer run. Changing sheets must not reload the same circuit. |
+| 010-C — Close D1 on Windows | Windows operator + evidence reviewer: follow the matrix below while 010-B proceeds. | Add named captures/results to the D1 evidence index. Record a pass only when the positive, negative, isolated A/B and direct-action cases all discriminate as intended. |
+| 010-D — Deliver Cut 4 | Executor, **after 010-B and 010-C pass**: first implement the all-or-none coordinator with independent sessions; then deliver the explicit mode and the verified operator-action behavior. Keep the incomplete mode unavailable to users between units. | From the real App, switch between two running documents, inspect their independent results, verify the confirmed shared action, then stop both once. Named startup or runtime failure leaves no invisible partial run. |
 
-This is an implementation boundary, not a claim that CADe's internal scheduler or solver architecture is known.
+**Why Cut 3 is still open:** tabs, sheet navigation, and save ownership are present in `bfc1c42`, but `App.tsx` still creates one `SimulationSession` over one `networkRef` and blocks document transfers during a run. Being able to start simulation in the selected tab is not the same as a run owned by that document while viewing another. Preserve unrelated Plan 012 changes in the working tree; verify against a clean agreed target, not a mixed checkout.
 
-## Evidence and remaining evidence gate
+### Windows D1 run sheet
 
-Use the exact fixtures and run notes in [`docs/pruebas/cadesimu-d1/`](../docs/pruebas/cadesimu-d1/README.md): `D0-control.cad`, `D0-control-renombrado.cad`, `D1-A.cad`, `D1-B.cad`, `D1-B-renombrado.cad`, and `D1-B-control-local.cad`.
+Use the [D1 fixtures and evidence index](../docs/pruebas/cadesimu-d1/README.md). Work on copies and record CADe version, filenames and hashes, active document, mode, supply settings, Run state per drawing, and evidence filename for each observation. Repeat any result used as a rule.
 
-Observed: in **Simulate all**, `S_TEST` and `Q1` actions appeared in multiple open files; B's `-K_TEST` did not follow A's energized coil; `H_TEST` stayed off. The D0 positive control worked with `F0` and `Q1` closed. The initial D1 run had `F0` open, and the later D1 electrical run had the D0 control file open by mistake. The isolated B-local positive control and renamed-contact negative control are still marked unexecuted in the evidence index.
+| Run | Setup | Pass condition |
+|---|---|---|
+| Local controls | Run D0 equal and renamed separately with supply verified (`F0` and `Q1` closed where present). Then run `D1-B-control-local.cad` alone and actuate B's local coil. | D0 equal lights the pilot on ON; renamed leaves it off. B's local coil closes B's contact and lights the pilot. D0 latches: reset between runs and do not require its pilot to turn off when opening `S_TEST`. |
+| Isolated A/B, both modes | Open only `D1-A.cad` and `D1-B.cad`; focus A. Run active-only, stop, then run all. Close `Q1` in each relevant drawing; capture OFF → ON → OFF including A's coil and B's contact/pilot. Repeat all mode with `D1-B-renombrado.cad`. | Active-only runs A; all mode runs both; one Stop ends both. While A's coil is visibly energized, B's contact/pilot do not follow it, including with a matching label. |
+| Direct actions | Use a separate isolated pair with a representative `S_TEST` and `Q1` in **both** files. If new copies are required, list them and their hashes. Exercise each action in all mode. | Both compatible controls with the same literal tag follow the manual action. This is separate from the coil/contact test: a contact or lamp output is not an operator action. |
 
-**Before implementing the cross-document input bus**, close those two control gaps and repeat the isolated A/B test with only `D1-A.cad` and `D1-B.cad` open, `Q1` closed in both, A's `S_TEST` toggled OFF → ON → OFF, and both drawings captured. If a positive control fails, stop and correct the fixture or interpretation; do not encode the expected result as a product rule.
+If the observations contradict the current decision table or a control cannot discriminate, stop 010-D and revise the compatibility policy. A cropped A coil, extra open control file, or default-skipped test is not a pass. H1/H2 and sheet authoring remain out of scope.
 
-## Current application constraint
+### Close and sign off
 
-`app/src/ui/App.tsx` owns one active `EditorState`, one `Project`, and one `SimulationSession`. Its default `TypeScriptEngine` receives a `networkRef` tied to the active canvas/document. `Project.records` already carries sheet identity, and `buildNetwork` keeps coordinate connections sheet-local. Multi-document support therefore needs an explicit document owner and per-document engine/session state; changing `activeSheet` is not opening another document.
+- For 010-B use deterministic deferred-executor tests first, then the focused App and pinned Rust gates under Cut 3. Preserve TypeScript as the default. Keep the engine v1 protocol, solver, and file formats unchanged.
+- For 010-D test immutable Run membership, one Stop, per-document faults, no output sharing, and no operator propagation in active-only mode or for empty/different tags or incompatible control kinds. A document opened later joins only after explicit Stop and restart.
+- Record exact commands, counts and any baseline-only failures. Run `pnpm test`, `pnpm test:e2e`, `pnpm build`, and `git diff --check` as specified below. If Chrome or the pinned Rust binary is unavailable, state which gate did not run; do not mark it green.
+- Once implementation, evidence and final gates are complete, update this plan and the index to DONE. Until then, report which work units are verified. No commit, push, or PR without explicit authorization; keep the existing content-bound review rules.
 
-## Scope
+## Before editing
 
-- Manage multiple independently open `.cad`/`.mixo` documents in the App, with an explicit active-document tab/list.
-- Preserve each document's editor history, dirty/save state, file handle/name, active sheet, view state, and simulation state when switching tabs.
-- Add **Simulate active document** and **Simulate all open documents** modes. Keep active-document simulation as the default.
-- In all-documents mode, coordinate start, scheduled steps, fault/transport reporting, and Stop across documents while running each document through its own `SimulationSession`.
-- Broadcast only user-originated maintained-switch and protection state changes, resolved independently against matching non-empty literal designators and compatible input kinds in each participating document.
-- Keep Rust opt-in test-only; TypeScript stays the default. Prove the orchestration against execute-only fakes and the normal TypeScript engine; do not add a production Rust selector or bundle a process launcher.
+1. Read repository instructions. Record `git status --short --branch`, `git rev-parse --short HEAD`, and `git diff --stat a163641..HEAD -- app/src app/test app/e2e app/package.json package.json docs/pruebas/cadesimu-d1`. Re-check seams if the target has moved. The planning checkout contains unrelated E2E edits and a 95-line unpublished protocol appendix; do not overwrite, discard, stage or take dependencies on them. Use a clean, authorized target checkout.
+2. Run the pre-change baseline below. Add failing behavior tests (RED) before product changes. Keep each GREEN reviewable and do not deliver Cut 1 alone: close/save ownership in Cut 2 is required for the first usable tab release.
+3. Agree on a chain or exception before delivery if authored changes exceed the 400-line review budget. No commit, push or PR without explicit authorization. For a completed implementation target reuse a valid immutable receipt or explicitly start a bounded review per repo rules; at authorized pre-commit/push/PR validate that same receipt with native `gentle-ai review-validate`, never reopen review there. Stop on denial. Conventional commits only, no attribution trailers.
 
-## Non-goals
+## Observable contract
 
-- No shared network, cross-file wire, cross-file coil/contact linking, shared short-circuit path, or solver state.
-- No new sheet connectivity; H1/H2 require their own Windows evidence and a separate plan if behavior changes.
-- No broadcast of momentary-button press/release, timers, changeover state, or internal solver outputs in the first slice. Add only after separate evidence and tests.
-- No attempt to duplicate CADe_SIMU's undocumented clock, windowing, or process implementation.
-- No engine v1 schema, Rust solver, file-format, native-shell, or packaging change.
-- No silently changed active-document behavior, data loss on close, or automatic fallback between engines.
+- A **document** is one open file or untitled drawing with one editor history and, when needed, its own engine session. A **sheet** is an existing page inside that document. Selecting it changes the view, not the file, undo history, or simulation run. Simulate the whole document, including its non-visible sheets.
+- **Archivo → Abrir…**, drop, **Nuevo**, and **Ejemplos** open a new tab; previously open documents remain untouched. Opening two files successively is enough for the first release. Show an active tab and a clear unsaved marker per tab. Two distinct files may have equal basenames, equal contents, or colliding internal IDs.
+- Close uses **Guardar / Descartar / Cancelar** on that tab only. Opening and switching do not discard or save. Saving writes the entire originating document, never only its visible sheet. Preserve `.cad`/`.cade` round-trip, `.mixo` wrapping, file-handle ownership and verified saves.
+- Keep the existing **Hojas** picker in both layout orientations, all four styles, Plan 011 panels, and **Ver → Tabla de conexiones**. No per-sheet Simulate, sheet creation/deletion/reordering/automatic numbering, cross-document paste or wiring, persistent workspace restoration, faux MDI windows, or format changes. Page-format and per-trailer edits are separate work: do not redirect title writes based on the displayed sheet.
 
-## Architecture and invariants
+## Evidence: observed, inferred, and pending
 
-1. **Document identity is not a filename or record ID.** Give every open instance a stable runtime `DocumentId`; two windows/tabs may contain the same path or the same numeric record IDs without sharing state.
-2. **One document owns one project and one simulation session.** Construct its TypeScript engine/network provider with that document's own network reference. Never point several sessions at the active canvas's mutable network reference.
-3. **All mode is an orchestrator over sessions.** Load each document from its own `records` and `openRecords`; never concatenate `Project.records` across files. Each response is accepted and rendered only for its originating `DocumentId` and revision.
-4. **Broadcast operator intent, not solver results.** Represent an input action as a typed event with a monotonically increasing coordinator sequence, input kind, literal designator, and state. Resolve the event into each document's own record IDs. Do not broadcast record IDs or `SimulationResult` values.
-5. **No designator means no cross-document broadcast.** Local behavior may retain its existing record-ID fallback, but the coordinator must not invent a shared key from a record ID or filename. Match designators literally; do not case-fold or trim unless a separate compatibility test proves CADe does so.
-6. **A failed document is visible and never looks electrically unpowered.** Preserve the existing transport/fault distinction. Startup is all-or-none: if any participating document fails to load, stop/invalidate the successful loads and do not begin stepping. Report which document failed.
-7. **Stop invalidates every participating run.** Cancel all document timers/pulses, invalidate every session generation, and prevent late results from changing any tab. A closed document is removed from the coordinator before late work can apply.
-8. **The simulation clock is an App coordination choice.** Send the same logical step/time to each successful session and publish results by document; do not claim this recreates CADe's internal tick behavior. A per-document runtime failure stops the all-documents run and reports the failing document rather than silently presenting a partial synchronized run.
+| Evidence | What it establishes | Decision |
+|---|---|---|
+| [Simulation report](../docs/reportes/informe-simulacion-multiple-cadesimu.md), §§ 1–4 | CADe_SIMU V4 on Windows offers active-document (default) and all-open-document modes. The observed Run display changed for one vs both drawings, with one Play/Stop control and no per-sheet mode. CEJ has two sheet-title records and hand-entered numbering. The GUI is not evidence of an internal clock. | Implement tabs and local sheet navigation now. Keep active-document simulation as default. |
+| H1/H2 | Repeated names in CEJ and general literal designator evidence do **not** prove cross-sheet propagation in the controlled H1 setup. Coincident drawing coordinates do not establish cross-sheet wires; controlled H2 is unexecuted. The local protocol appendix is a prescription, not an observation. | Preserve existing document-level apparatus grouping and sheet-local coordinates. Any electrical change needs separate scope and controlled H1/H2. |
+| [D1 fixtures and evidence index](../docs/pruebas/cadesimu-d1/README.md) | Multi-document `S_TEST` and `Q1` actions were observed/reported. The early run had open `F0`; D0 later lit `H_TEST` with `F0` and `Q1` closed, but stayed lit through OFF because it latches. In the later D1 run D0 was accidentally open, A's coil was cropped, and B's `H_TEST` stayed off. B-local positive, renamed controls, active-only D1, and clean A/B captures are not recorded as executed. | Directional evidence for sharing an **operator action**, not for sharing solver state. Do not claim clean D1 parity. Cut 4 is blocked. |
+| [Sheet-size report](../docs/reportes/informe-tamano-hoja-cadesimu.md) | Format and custom dimensions come from particular trailer fields; this is page-format evidence, not sheet CRUD or simulation evidence. | Leave format and serialization rules unchanged. |
 
-## Delivery cuts
+## Code to preserve and build on
 
-### Cut 0 — Close the evidence gap
-
-- Run `D1-B-control-local.cad` with `Q1` closed: prove the local `-K_TEST` coil drives B's contact and `H_TEST`.
-- Run the `D1-B-renombrado.cad` negative control; the pilot must remain off under otherwise identical conditions.
-- Repeat D1 with only A and B open, each `Q1` closed, and capture OFF/ON/OFF for both documents plus Stop.
-- Update the evidence README/report with observed facts only. If any result contradicts the current interpretation, revise this plan before code.
-
-**Gate:** positive and negative controls are valid; the action-broadcast/electrical-isolation result is reproducible.
-
-### Cut 1 — Introduce document ownership without changing simulation behavior
-
-- Extract a small document collection/store from `App.tsx`: stable ID, name/handle, editor state, dirty status, active sheet, view settings, and per-document simulation view state.
-- Support opening a second document and switching between documents; preserve edits/history and save to the correct handle.
-- Keep all existing simulation commands scoped to the active document.
-- Add dirty close/switch guards using existing save/discard behavior. Do not create a second independent unsaved-data pathway.
-
-**Gate:** two files with overlapping record IDs can be opened, edited, switched, saved, and closed independently; existing single-document flows remain unchanged.
-
-### Cut 2 — Per-document simulation sessions and all-documents coordinator
-
-- Add a coordinator that receives the open document IDs and owns run mode/state, start/stop, and step scheduling only.
-- Give each document its own `SimulationSession`, executor/network provider, loaded revision, snapshot, result, timers, and fault state.
-- Load participating documents independently in parallel; enter running state only after every load succeeds. On any failure, invalidate/stop all and show the document-specific cause.
-- On each coordinator step, dispatch one step per document with that document's records and local electrical inputs. Keep each result in its own tab and reject stale/late results after stop, close, document replacement, or revision change.
-- Implement one Stop action that stops every participating session and clears momentary pulses/timers for all of them.
-
-**Gate:** fake executors prove load-before-step, isolation, all-or-none start, one-stop-all, revision fences, and late-response safety without sleeps.
-
-### Cut 3 — Broadcast verified operator inputs
-
-- Add a typed coordinator input bus for **maintained switches and protection open/closed toggles only**.
-- On an operator action in all-documents mode, emit one event keyed by exact non-empty designator plus compatible input kind. Each document maps it to its local records; each session still simulates its own project.
-- Define duplicate-key behavior: same designator and compatible input kind receives the same requested state; incompatible apparatus kinds and empty designators stay local and produce no guessed mapping.
-- Keep solver-triggered contacts, coils, lamps, faults, timers, and resulting positions document-local.
-- When the active tab changes during a run, the coordinator's participating set and bus remain stable; editing/replacing/closing a participating document invalidates or removes only its owned run according to an explicit tested lifecycle rule (default: stop all before modifying the set).
-
-**Gate:** tests show a same-designator user action reaches other docs, but a coil result never changes another document's contact or lamp. Different designators, empty designators, record-ID collisions, and inactive mode do not cross-talk.
-
-### Cut 4 — User workflow and parity
-
-- Add the active/all mode control to the simulation menu/toolbar with accessible labels and clear per-document Run/Stopped/Failed indicators.
-- Make the all-documents mode explicit; do not silently include newly opened files in an already running set. Stop and restart to change membership.
-- Use the Windows fixtures as end-to-end coverage: D0 local positive, renamed negative, D1 A/B action broadcast and electrical isolation.
-- Keep TS as the default and Rust opt-in unchanged. Run the existing fixed-binary parity suite and, if the test adapter can host independent sessions, exercise the coordinator with two separately managed Rust handles without changing the engine protocol.
-
-**Gate:** user can open two files, run both, see each document's state, observe a shared maintained input action by matching designator, verify no cross-file coil/contact conduction, and stop both once.
-
-## Verification matrix
-
-| Scenario | Expected result |
+| Seam | Current behavior at planning |
 |---|---|
-| Existing single-document simulation | Same load/step/fault/stop behavior as before. |
-| Two docs with overlapping record IDs | No state or result collision; each response updates only its `DocumentId`. |
-| All-mode startup where one load fails | No document begins stepping; all sessions invalidated; named failure shown. |
-| Same literal designator, same compatible maintained input kind | User action is applied to matching local apparatuses in participating docs. |
-| Different or empty designator | Input remains local. |
-| Same label, incompatible input kind | No broadcast. |
-| Coil in A and matching contact in B | B contact/lamp remain governed by B's own local circuit only. |
-| Stop while steps are pending, then late replies arrive | No tab is reactivated and no stale result is rendered. |
-| Switch active tab during all-mode run | Sessions and results remain document-scoped; no engine/network refargeting. |
-| Close/replace a participating document | No late response can update a removed or replacement document. |
-| Active-document mode | No cross-document input broadcast. |
-| Dirty document switching/close | Existing no-data-loss guard applies independently to each document. |
+| `app/src/ui/App.tsx:303–333,611–724,1002–1047,1154–1194` | App owns one document, editor and session. `openText` replaces everything and stops the previous run (Plan 011); picker/drop already validate content. Sample startup also calls it. `display.records.slice(sheet.startRecord, sheet.endRecord)` selects canvas records; simulation loads `project.records` for the whole document. |
+| `app/src/editor/state.ts:70–116`; `app/src/model/project.ts:124,128–137,311–357`; `app/src/editor/network.ts:85–89` | Keep `EditorState` (text, past/future, selection, dirty). `buildProject` owns title-derived sheet ranges, including trailing records after the last title; serialization preserves raw bytes. `netKey(sheet,x,y)` and `cableKey(sheet,cable)` are sheet-qualified; `apparatusKey` preserves nonempty designators literally. |
+| `app/src/ui/Palette.tsx:159–169,303–322`; `app/src/ui/Canvas.tsx:205,241–315` | Both palette orientations already have a sheet control. Canvas view (x/y/scale) is currently component-local. App reads the **last** trailer across whole text for its title layout (`App.tsx:1177–1184`, `app/src/model/title-block.ts:78–84`), not necessarily the visible sheet's trailer. Do not introduce any new title-write behavior. |
+| `App.tsx:744–858,870–991,1060–1101`; `app/src/ui/save-coordinator.ts:10–22,31–39,64–77` | Verifies exact bytes before writes; native save has recovery, re-read, and sidecar behavior. Four outcomes: `confirmed`, `download-started`, `cancelled`, `failed`. Current refs and closures represent the only active document. Carry ownership through native write, download, Save As, sidecar picker/writer, and save completion. |
+| `App.tsx:1370–1437,1719–1799`; `app/src/engine/simulation-session.ts`; `app/src/engine/runtime.ts` | TypeScript engine is default; `ensureLoad` → `simulate` guards revision/epoch. Network provider points at one ref. Preserve Plan 011's event log, per-run ends, revision-checked Locate and pinned controls (`App.tsx:381–400,1972–1977,2285–2287`); per-document views must not exchange these even for byte-identical drawings. |
 
-## Required tests and checks
+## Commands
 
-- Unit tests for document-store identity, close/switch/save isolation, and dirty guards.
-- Coordinator tests with deterministic deferred promises/manual clock; avoid sleeps.
-- Engine/session contract and network reuse tests; TypeScript remains the default executor.
-- App-level Playwright tests for opening two fixtures, switching tabs, all-mode controls, state isolation, and Stop.
-- Rust fixed-binary parity and lifecycle tests remain green; no skips for the fixtures required by this plan.
-- `tsc --noEmit`, focused Node tests, complete `pnpm --filter electro-simulador test`, and focused Playwright suite. Classify known baseline timing flakes separately; do not fix unrelated failures.
-- `git diff --check`; inspect that generated binaries, local fixture changes, and unrelated work are not included.
+Use Node **>=24.22.1**, pnpm **12.15.0**, and the existing Playwright **Chrome** project. `app/package.json` is named `electro-simulador` at `a163641` and `cademixo` on local `origin/main` at `2e250c4`; use root scripts or the `cd app` commands below instead of hard-coding a package filter. Main also changes Simu 10501 origin handling in model/Canvas; preserve that if present. No package lint script.
 
-## Acceptance criteria
+| Purpose | Root command (exit 0; new tests must actually run) |
+|---|---|
+| Dependencies, if missing/authorized | `pnpm install --frozen-lockfile` |
+| Pre-change focused unit baseline | `(cd app && pnpm exec node --test test/sheets.test.ts test/mixo-open.test.ts test/save-coordinator.test.ts test/save-flow-parity.test.ts test/simulation-session.test.ts test/simulation-session-recovery.test.ts test/connections.test.ts test/simulation-events.test.ts)` |
+| Pre-change focused browser baseline | `pnpm test:e2e e2e/editor-smoke.spec.ts e2e/mixo-safe-save.spec.ts e2e/component-shortcut.spec.ts e2e/app-engine-fake.spec.ts e2e/simulation-fault.spec.ts e2e/simulation-panels.spec.ts` |
+| Final | `pnpm test`, `pnpm test:e2e`, `pnpm build`, `git diff --check` |
+| Engine cut verification | With an existing trusted, pinned absolute engine binary, set/export `ENGINE_HEADLESS_BIN` and run `(cd app && pnpm exec node --test test/rust-engine-real.test.ts)` and `pnpm test:e2e e2e/rust-opt-in.spec.ts`. If unavailable, report the real-binary gates blocked, not passed by the default skips. |
 
-- [ ] Evidence gate is closed with valid D1-B positive and renamed-negative controls.
-- [ ] Multiple open documents have stable identities and independent editor/save/simulation state.
-- [ ] Active-document mode remains behaviorally unchanged.
-- [ ] All mode coordinates independent per-document sessions; no concatenated project or shared network.
-- [ ] Verified maintained-input actions broadcast by designator and compatible kind only in all mode.
-- [ ] Solver outputs and electrical connectivity never cross document boundaries.
-- [ ] Startup, stop, faults, close, revisions, and late responses fail safely and are tested.
-- [ ] TypeScript is default; engine v1 wire schema and Rust solver are unchanged.
-- [ ] Focused and full verification evidence is recorded in this plan before marking DONE.
+## Ordered delivery cuts
 
-## Executor handoff
+### Cut 1 — Prove document ownership and sheet navigation
 
-The implementation agent should start by reading this plan, the D1 evidence index, `app/src/ui/App.tsx`, `app/src/engine/simulation-session.ts`, `app/src/engine/runtime.ts`, `app/src/editor/network.ts`, and the existing file-open/save tests. First report the current tree and any unrelated work; do not overwrite or stage it. Execute one cut at a time, prove each gate before proceeding, and stop for plan correction if the Windows evidence contradicts the decision table. Use test-first changes for behavior, preserve TypeScript as default, and do not commit, push, change solver/wire semantics, or broaden H1/H2 without explicit authorization.
+- Write `app/test/open-documents.test.ts` first; create a small pure collection in `app/src/ui/open-documents.ts` and a visible accessible tab bar in `app/src/ui/DocumentTabs.tsx`. Mint one opaque runtime `DocumentId` per open instance. Store `EditorState`, name/mode, bindings and handles, active sheet and viewport per document, and select/update by explicit owner. Keep derived projects out of the store. Clamp unavailable sheets and remember the last selected sheet and viewport when revisiting a tab. Wire the existing `Palette` and `Canvas`; restore a saved view, never inherit the previous document's transform. Use labelled tab controls, selection state, keyboard traversal, and a separately operable close control.
+- Use one validated append path for file input, File System Access picker, drop, examples and new drawing. Cancellation/invalid rejection keep tabs and import recovery unchanged. If two native selections are demonstrably the same writable filesystem entry, focus its existing tab instead of creating competing writers. Never infer identity from basename or content hash; fallback files do not acquire a shared writable handle. `Nuevo` creates an independent blank drawing; closing the final clean tab returns to a usable blank view without restarting the example.
+- Temporary guard for this internal cut: a pending/active run or pending save blocks tab transfers (switch/open/new/close) with an instruction to complete/Stop first; sheet navigation remains available. Do not silently stop a run or allow the old save callbacks to target another document. Dirty close leaves the tab open until Cut 2. On sheet/tab changes cancel drag/placement transients and prevent a hidden-sheet selection or delayed drag event from acting on the visible sheet. From the first cut, store stopped event history and pinned controls by `DocumentId` and keep Locate markers owner- and revision-qualified. Do not render A's previous event log or controls in B, even before Cut 3 moves the live observer to per-document sessions.
 
-## References
+**Gate:** `(cd app && pnpm exec node --test test/open-documents.test.ts test/sheets.test.ts)`, then `pnpm test:e2e e2e/open-documents.spec.ts`. Prove CEJ two sheets + a second file, independently selected page/view and undo/redo history, unchanged bytes/dirty when navigating, same basename/different records, repeated untitled tab, cancellation and invalid import. Use `app/test/fixtures/{inversion-giro-cej.cade,marcha_motor.cad}` via real UI.
 
-- [`docs/reportes/informe-simulacion-multiple-cadesimu.md`](../docs/reportes/informe-simulacion-multiple-cadesimu.md)
-- [`docs/pruebas/cadesimu-d1/README.md`](../docs/pruebas/cadesimu-d1/README.md)
-- [Plan 008](008-route-app-simulation-through-engine-execute.md)
-- [Plan 009](009-recover-executor-and-add-opt-in-rust-adapter.md)
+### Cut 2 — Own save and dirty close by document
+
+- Extend `app/src/ui/save-coordinator.ts` and the App save workflow rather than adding a second path. Capture source ID, monotonic content/bindings revision, save sequence, file name/mode/handle and immutable binding data **before** picker/other await. Carry this owner through native file write, Save As, sidecar, download, and completion reconciliation. A pending picker completion applies only to its source tab and captured revision, not the selected tab or a new ID with the same name/text. If source/revision was superseded before writing, stop. A write already underway may finish its captured destination, but only a verified current source response can adopt handles or mark source clean. Prevent Save As/sidecar from overwriting an entry owned by another open tab; if ownership cannot be proved for a potentially shared destination, do not overwrite. Preserve verified bytes, recovery and same-destination write ordering.
+- Move the unsaved-data guard from destructive replacement paths to dirty close. **Guardar** closes after a confirmed save of the unchanged target. For `download-started` explain the download is unconfirmed and require explicit confirmation before dropping the in-memory document. **Descartar** closes only the named target; **Cancelar**, failed/cancelled save, or edits after save capture leave it open and dirty. On active close choose the next right tab, else left; closing a background tab never changes the active tab. Recheck owner/revision after every confirmation/await. Remove the save-related tab transfer guard only after the async safety tests pass.
+- Replace tests that previously asserted a dirty-open prompt with append-preserves-dirty cases plus dirty-close cases. Keep single-file picker/no-data-loss and native safe-save coverage. With deferred picker/writer test doubles, assert exact destination bytes/bindings and which tab is clean.
+
+**Gate:** `(cd app && pnpm exec node --test test/open-documents.test.ts test/save-coordinator.test.ts test/save-flow-parity.test.ts test/save-adapter.test.ts test/mixo-open.test.ts)`; `pnpm test:e2e e2e/open-documents.spec.ts e2e/editor-smoke.spec.ts e2e/mixo-safe-save.spec.ts e2e/component-shortcut.spec.ts`. Test saving A with B active at completion, cancellation, failure, download confirmation, dirty close, edits while pending, same basename/identical initial bytes/overlapping record IDs, and no loss of mixo, recovery or sidecar ownership. Manually save a copy of the CEJ fixture while its second sheet is shown; the copy must include both sheets.
+
+### Cut 3 — Keep active-document simulation with its owner
+
+- Introduce `app/src/ui/document-simulation.ts` and `app/test/document-simulation.test.ts`. Each document gets its own executor/session and committed Network provider, allocated on demand. Move run token, revision, accepted frame, clock/pulses/timers, faults, Plan 011 log/Locate, and pinned control ownership out of a global active-file slot. App and Canvas consume only the selected entry's frame. Session revisions may match numerically; acceptance also checks document and run identity. Never multiplex a mutable execute-only engine across concurrent documents; preserve injected single-document tests and use an owner-keyed factory seam for independent sessions, not a production engine selector.
+- **Simular documento** starts only the selected document by default. Browsing another tab leaves Run attached to its owner; mark running tab and provide one accessible Stop action aimed at that run, not the displayed tab. This cut permits only one active run; stop before starting a different one. Closing the running owner needs explicit Stop first; navigating its sheets neither reloads nor restarts it. Fault/transport errors are distinct and source-labelled even in the background. Audio/visual/event behavior must match the existing single-file flow.
+- Reject stale successful **and failed** continuations: an old result is a no-op, not `setRunning(false)` on a newer run. On owner close invalidate its session and cancel its timers. Plan 011 visibility stays global, but logs, pins, and Locate only resolve for the owning document and revision. Virtual controls never activate another tab. Preserve the global table's current sheet scope and selected-component topology from the matching committed document.
+
+**Gate:** `(cd app && pnpm exec node --test test/document-simulation.test.ts test/sheets.test.ts test/simulation-session.test.ts test/simulation-session-recovery.test.ts test/simulation-events.test.ts test/pinned-controls.test.ts test/component-connection-rows.test.ts)`; then `pnpm test:e2e e2e/open-documents.spec.ts e2e/app-engine-fake.spec.ts e2e/simulation-panels.spec.ts e2e/simulation-fault.spec.ts e2e/connections-table.spec.ts` plus engine-cut verification above. Use held fake replies and manual clock; prove no extra load on sheet change, no shared provider, no wrong-tab result/action, and original single-document flow with real TypeScript.
+
+### Windows D1 gate — Required before Cut 4, not before Cuts 1–3
+
+1. Record exact CADe version, filenames/hashes and drawings, not just global Run. Work on copies. Run D0 equal and renamed controls (the existing D0 is latched, so reset between states as needed or use a corrected non-latching pair with new hashes); prove a valid ON positive and a renamed negative, not false OFF reversal. Run `D1-B-control-local.cad` alone: prove local coil → contact → pilot with supply and return verified. Close all control files before opening the D1 A/B pair. Confirm `F0` where present and `Q1` in the relevant drawings.
+2. Open **only** `D1-A.cad` and `D1-B.cad`; with A focused, run active-only, then all mode. Capture both drawings for OFF → ON → OFF, A's actual coil, B's actual contact/pilot and each Run status. Record single Stop. Repeat with `D1-B-renombrado.cad` in place of B. Separately demonstrate direct operator propagation on `S_TEST` and `Q1` in an isolated two-file fixture where each representative device exists in both files; do not rely on the D0 accidentally open run or a cropped drawing. Repeat any result used as a rule.
+3. Pass only if local positive and renamed controls are valid, active-only limits Run to A, all/Stop is reproducible with both drawings, operator action repeats while B's output does not follow A's coil, and evidence is attached/reviewed. If output coupling is observed, a control fails, or observations are ambiguous, leave Cut 4 blocked and revise the proposed policy. H1/H2 use their own controlled reference variants and do not authorize any cross-sheet change in this plan.
+
+### Cut 4 — Coordinate all open documents (blocked pending D1)
+
+- Add **Simular todos los documentos** as an explicit alternative to **Simular documento** only after the gate. Freeze participant IDs at Start; new tabs do not silently join, and participating tabs cannot be edited or closed until Stop. Use one coordinator over independent sessions. Start all-or-none: every participant must load successfully before any step is published. Startup/runtime failure stops the set, labels the owning failure, preserves affected logs for inspection and rejects stale replies. Stop all once; a browser-side tick is a product choice, not a claim about CADe's clock internals.
+- If the D1 gate confirms compatible action propagation, emit one ordered operator **state assignment** (not replayed toggles) per direct maintained-switch/protection action, matching a nonempty literal designator and the proven compatible kind within the participant set. No trimming/case-folding, blank labels, momentary pulses, standalone selector/timer extrapolation, synthesized input, rebroadcast loop, or solver-output propagation. Resolve independently inside each destination and let existing local engine behavior decide its state. Keep document IDs, networks, wires, coils, contacts, faults and outputs separate.
+- Expand `document-simulation.test.ts` and `open-documents.spec.ts` for actual Run membership, all-or-none startup, late failure/stop, view switch, shared verified actions, blank/incompatible/different name negatives, and same name but separate electrical outputs. Use reviewed fixture copies and keep real TypeScript and pinned Rust parity green; no new solver/protocol/packaging.
+
+**Gate:** rerun Cut 3 and final commands with the D1/negative assertions, then record two-tab live evidence for A-only, all, individual Run, one Stop, separate outputs and no silent inclusion of a later opened tab.
+
+## Boundaries and completion
+
+- **Write scope:** the named App/Canvas/Palette, document UI/ownership modules, save coordinator and their focused tests/fixtures. Keep Plan 011 helpers where possible. No edits to unpublished reports, parser/serialization, engine protocol/solver, symbol geometry, package metadata or unrelated tests. If current last-trailer layout makes sheet UX misleading, document that separately; do not claim page-format or title-edit correctness here.
+- **Stop** on material drift, unverified save/write safety, wrong-document effect, or blocked verification. Report exact scope and error; a missing Chrome/real engine binary is not a passing runtime gate. Do not turn pending H1/H2/D1 outcomes into baseline expectations.
+- **Editor release complete:** Cuts 1–2 pass and two-document/two-sheet manual evidence is recorded. Include browser, fixtures and viewport; verify keyboard tabs, edits isolated, sheet restoration, cancelled/dirty close, and unchanged on-disk bytes for navigation-only actions. At stage completion record exact commands/outcomes, changed files, and remaining gates in the plan index; do not mark the entire plan DONE while Cut 4 is blocked.
+- **Full plan complete:** Cuts 1–4 verified, D1 evidence reviewed, sheet/network semantics unchanged, existing Plan 011 workflow passes, full verification clean, and delivery receipt valid if publication is authorized.
