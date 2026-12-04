@@ -9,9 +9,12 @@
  *
  * Hay **un solo** zumbido para todos los motores: la amplitud sale de la
  * cantidad de motores energizados y tiene techo, y se enciende por transición,
- * nunca por tick ni por re-render. `humLevel` es la parte pura y testeable; el
- * resto es plomería de WebAudio, toda en `try/catch`: sin `AudioContext` o en
- * modo privado la aplicación sigue igual, muda.
+ * nunca por tick ni por re-render. Sigue a la **corrida**, no a la pestaña
+ * visible: con el dueño en otra pestaña no se calla, pasa a segundo plano
+ * —atenuado y con el pasabajos más cerrado—, y vuelve a primer plano al volver.
+ * `humLevel` es la parte pura y testeable; el resto es plomería de WebAudio,
+ * toda en `try/catch`: sin `AudioContext` o en modo privado la aplicación sigue
+ * igual, muda.
  *
  * Este módulo no toca los cues: el zumbido no es un cue y no pasa por el
  * coalescer ni por la tabla de `sound-cues.ts`.
@@ -32,7 +35,26 @@ const HARMONIC_HZ = BASE_HZ * 2;
  * a 0,06 con el motor energizado —sonaba— y no se oía, porque 50 Hz a ese nivel
  * un altavoz chico no lo mueve. Ahora deja pasar los parciales que sí mueve.
  */
-const FILTER_HZ = 1200;
+export const FILTER_HZ = 1200;
+/**
+ * Corte del pasabajos cuando el zumbido va de fondo (corrida de otra pestaña).
+ *
+ * Una sexta parte del corte de primer plano. Con 1200 Hz el fondo se oía como
+ * si el motor estuviera en la hoja que se mira; acá la fundamental, el batido y
+ * la octava pasan casi enteros —lo que sigue diciendo «motor»— y el parcial de
+ * 150 Hz queda un poco inclinado y el de 300 Hz a la mitad: el timbre pierde el
+ * filo mecánico y se lee detrás. No se cierra más porque en un parlante de
+ * notebook los parciales de 150 a 300 Hz son lo único que suena.
+ */
+export const BACKGROUND_FILTER_HZ = 200;
+/**
+ * Cuánto se atenúa el nivel de fondo, sobre la misma escala de `humLevel`.
+ *
+ * 0,4 es unos 8 dB por debajo del mismo motor en primer plano: se nota al
+ * cambiar de pestaña, pero no desaparece. Sumado al pasabajos, el fondo queda
+ * alrededor de 10 dB más bajo y más opaco que el primer plano.
+ */
+const BACKGROUND_ATTENUATION = 0.4;
 /**
  * Ganancia del techo: el nivel 1 de `humLevel` suena a esto, no a fondo.
  *
@@ -78,8 +100,25 @@ export type HumFrame = {
   motoresEnergizados: number;
   /** La simulación está corriendo. */
   simulando: boolean;
+  /**
+   * El dueño de la corrida no es el documento que se está mirando: el zumbido
+   * sigue sonando, pero de fondo, atenuado y con el pasabajos más cerrado.
+   *
+   * No es un corte: los cinco cortes de `humLevel` mandan sobre este flag.
+   */
+  fondo: boolean;
   ajustes: HumSettings;
 };
+
+/**
+ * Corte del pasabajos para este frame: el de primer plano o el de fondo.
+ *
+ * Vive afuera de `humLevel` porque el timbre no es nivel: el grafo tiene un
+ * solo filtro y lo que cambia con `fondo` es su frecuencia, no la ganancia.
+ */
+export function humFilterHz(fondo: boolean): number {
+  return fondo ? BACKGROUND_FILTER_HZ : FILTER_HZ;
+}
 
 /** El frame más el estado de la pestaña, que resuelve este módulo. */
 export type HumInput = HumFrame & {
@@ -93,7 +132,11 @@ export type HumInput = HumFrame & {
  * Recibe la cantidad de motores energizados y los ajustes —mute maestro e
  * interruptor propio— junto con los otros dos cortes de estado: la simulación
  * tiene que estar corriendo y la pestaña visible. Devuelve 0 en cualquiera de
- * los cinco cortes de S10.
+ * los cinco cortes de S10, también con el zumbido de fondo.
+ *
+ * Con `fondo` el nivel no se corta: se atenúa. El dueño de la corrida sigue
+ * sonando aunque se esté mirando otra pestaña, pero por debajo y más opaco (el
+ * corte lo pone `humFilterHz`).
  */
 export function humLevel(input: HumInput): number {
   if (input.ajustes.silenciado) return 0;
@@ -104,16 +147,19 @@ export function humLevel(input: HumInput): number {
     ? Math.max(0, Math.floor(input.motoresEnergizados))
     : 0;
   if (motores === 0) return 0;
-  return LEVELS[Math.min(motores, MAX_MOTORS)] ?? 0;
+  const level = LEVELS[Math.min(motores, MAX_MOTORS)] ?? 0;
+  return input.fondo ? level * BACKGROUND_ATTENUATION : level;
 }
 
-type Graph = { context: AudioContext; master: GainNode };
+type Graph = { context: AudioContext; master: GainNode; filter: BiquadFilterNode };
 
 let graph: Graph | null = null;
 /** Último frame que informó la aplicación. */
 let frame: HumFrame | null = null;
 /** Nivel ya aplicado: si no cambia, no se reinicia la envolvente ni hace clic. */
 let applied = 0;
+/** Corte ya aplicado: mismo criterio que `applied`, para el filtro. */
+let appliedHz = FILTER_HZ;
 /** Pestaña oculta, resuelta acá porque es este módulo el que escucha el evento. */
 let oculta = false;
 let watching = false;
@@ -161,7 +207,7 @@ function ensureGraph(): Graph | null {
       oscillator.start();
     };
     for (const [hz, level] of VOICES) voice(hz, level);
-    graph = { context, master };
+    graph = { context, master, filter };
     return graph;
   } catch {
     return null;
@@ -186,14 +232,22 @@ function watchVisibility(): void {
   }
 }
 
-/** Pasa el nivel del último frame a la ganancia maestra con su envolvente. */
+/** Pasa el nivel y el corte del último frame al grafo con su envolvente. */
 function apply(): void {
   const actual = frame;
   if (!actual) return;
   try {
     const level = humLevel({ ...actual, oculta });
+    const cutoff = humFilterHz(actual.fondo);
     // Idempotente: el mismo estado no reinicia el ataque ni vuelve a rampar.
-    if (level === applied) return;
+    // El primer plano y el fondo dan niveles distintos, así que cambiar de
+    // pestaña sí es un cambio de estado: baja el nivel y baja el corte juntos,
+    // en la misma rampa, y no hace clic.
+    const gainChanged = level !== applied;
+    // Con el zumbido en 0 un timbre no se oye: el corte se mueve sólo cuando hay
+    // algo que escuchar, en vez de cambiar el sonido que ya se está yendo.
+    const cutoffChanged = level > 0 && cutoff !== appliedHz;
+    if (!gainChanged && !cutoffChanged) return;
     const audio = graph;
     // Sin contexto no hay nada que mover: crearlo fuera de un gesto dejaría el
     // audio mudo igual, así que se espera al `unlockAudio()` del próximo gesto.
@@ -201,11 +255,23 @@ function apply(): void {
     const now = audio.context.currentTime;
     const from = audio.master.gain.value;
     const target = level * HUM_GAIN;
+    // La rampa la manda el nivel: subir es ataque, bajar es relajación. El
+    // filtro la acompaña para que el fondo entre y salga con el mismo gesto.
     const ms = target > from ? ATTACK_MS : RELEASE_MS;
-    audio.master.gain.cancelScheduledValues(now);
-    audio.master.gain.setValueAtTime(from, now);
-    audio.master.gain.linearRampToValueAtTime(target, now + ms / 1000);
-    applied = level;
+    const end = now + ms / 1000;
+    if (gainChanged) {
+      audio.master.gain.cancelScheduledValues(now);
+      audio.master.gain.setValueAtTime(from, now);
+      audio.master.gain.linearRampToValueAtTime(target, end);
+      applied = level;
+    }
+    if (cutoffChanged) {
+      const cutoffFrom = audio.filter.frequency.value;
+      audio.filter.frequency.cancelScheduledValues(now);
+      audio.filter.frequency.setValueAtTime(cutoffFrom, now);
+      audio.filter.frequency.linearRampToValueAtTime(cutoff, end);
+      appliedHz = cutoff;
+    }
   } catch {
     // Un contexto cerrado no puede tumbar la simulación.
   }
@@ -235,8 +301,9 @@ export function resumeMotorHum(): void {
 }
 
 /**
- * Informa el estado del frame: cuántos motores están energizados, si la
- * simulación corre y los dos ajustes que cortan.
+ * Informa el estado del frame: cuántos motores están energizados, si la corrida
+ * está andando, si su dueño no es el documento visible (`fondo`) y los dos
+ * ajustes que cortan.
  *
  * Es idempotente: llamarlo con el mismo estado no reinicia el ataque ni hace
  * clic, así que la aplicación puede llamarlo en cada cambio de frame sin miedo.

@@ -74,7 +74,6 @@ import {
 } from '../editor/state.ts';
 import { addSheetBlockReason, addSheetCandidate, addSheetMessage, titleBlockOfSheet } from '../editor/add-sheet.ts';
 import { buildNetwork, validate } from '../editor/network.ts';
-import type { Network } from '../editor/network.ts';
 import { DEFAULT_VISIBLE_ROWS, titleBlockLayout } from '../model/title-block-layout.ts';
 import { apparatusKey, boundsOf, roundTrips, type CadeRecordModel } from '../model/project.ts';
 import type { OrientationAction } from '../model/orientation.ts';
@@ -86,7 +85,6 @@ import {
   isMomentary,
   isPushable,
   specOf,
-  startsOpen,
 } from '../model/component-spec.ts';
 import type { Point } from '../editor/pins.ts';
 import { Canvas } from './Canvas.tsx';
@@ -170,7 +168,6 @@ import {
   emptyLog,
   endLog,
   observeSample,
-  type SimulationEventLog,
   type SimulationEventTarget,
 } from './simulation-events.ts';
 import { JUNCTION_TEMPLATE, WIRE_TEMPLATES } from '../symbols/templates.ts';
@@ -180,16 +177,12 @@ import { DEFAULT_FILE_NAME, cadFileName, isMixoFileName } from '../format/filena
 import { buildVerifiedDocumentBytes } from '../format/mixo-revision.ts';
 import { canAttemptOpen, inspectTextForOpen } from './mixo-open.ts';
 import {
-  SimulationSession,
-  TypeScriptEngine,
   changeoverPositions,
   groupIdsWith,
   isProtectionCode,
   linkedProtection,
   phasesByWire,
-  toSimulationFault,
   visualStatesOf,
-  type CircuitSnapshot,
   type Engine,
   type ManagedExecutorFactory,
   type PhaseTag,
@@ -197,6 +190,33 @@ import {
   type SimulationFault,
   type SimulationResult,
 } from '../engine/index.ts';
+import {
+  activeRun,
+  advanceClock,
+  beginRun,
+  clearAccepted,
+  clearRetainedFault,
+  closeOwner,
+  dispatchKeyOf,
+  DocumentSessions,
+  emptySimulation,
+  endRun,
+  frameAccepted,
+  frameFailed,
+  isCurrentRun,
+  loadAccepted,
+  openProtectionsOf,
+  protectionStateOf,
+  retainedFaultOf,
+  runOf,
+  setRunRecords,
+  simulationInputsOf,
+  timerPlanOf,
+  updateRun,
+  withDispatchKey,
+  type DocumentRun,
+  type DocumentSimulationState,
+} from './document-simulation.ts';
 import { faultFinding } from './fault-avisos.ts';
 import {
   checkComponentBinding,
@@ -299,11 +319,6 @@ const LAYOUT_STORAGE = layoutStorage();
 const INSPECTOR_DRAWER_WIDTH = 'min(288px, 88vw)';
 
 /**
- * Estado de una protección: `'closed'` conduce, `'open'` corta. Sin acción del
- * usuario vale el del código: los automáticos y disyuntores arrancan abiertos
- * (`startsOpen`), como en CADeSimu.
- */
-/**
  * Prioridad al accionar un designador compartido por varias piezas: primero la
  * protección (el disyuntor real), después el pulsador y al final el conmutador.
  * El contacto auxiliar de una protección no se acciona por separado.
@@ -315,16 +330,62 @@ function activationRank(code: number): number {
   return 3;
 }
 
-function protectionStateOf(code: number, state?: 'closed' | 'open'): 'closed' | 'open' {
-  return state ?? (startsOpen(code) ? 'open' : 'closed');
-}
-
 /** Conjunto vacío de identidad estable: sin paso de simulación nadie cumple el retardo. */
 const NO_TIMER_READY: ReadonlySet<number> = new Set<number>();
+
+/**
+ * Vacíos estables por documento: una pestaña sin corrida no crea un objeto nuevo
+ * en cada render.
+ */
+const NO_RECORDS: readonly number[] = [];
+const NO_PROTECTIONS: ProtectionStates = {};
+const NO_CHANGEOVERS: Record<string, number> = {};
 
 /** Registro y fijados vacíos estables: un documento sin corrida no crea uno por render. */
 const EMPTY_EVENT_LOG = emptyLog();
 const EMPTY_PINS: DocumentPins = { revision: null, items: [] };
+
+/**
+ * Rótulo verificado de un registro del dibujo, para el registro de simulación.
+ * Se resuelve contra los registros del documento dueño de la corrida, no contra
+ * la hoja visible.
+ */
+function eventTargetIn(records: readonly CadeRecordModel[], id: string): SimulationEventTarget | null {
+  const recordId = Number(id);
+  if (!Number.isInteger(recordId)) return null;
+  const rec = records.find((candidate) => candidate.id === recordId && candidate.kind === 'component');
+  if (!rec) return null;
+  return {
+    recordId: rec.id,
+    designator: rec.designator,
+    sheet: rec.sheet,
+    label: rec.designator === '' ? `Componente ${rec.id}` : rec.designator,
+  };
+}
+
+/**
+ * Motores energizados de un paso aceptado, contados sobre los registros que se
+ * simularon: los mismos que el lienzo dibuja girando.
+ *
+ * Es la cuenta del zumbido (S10) y se hace sobre el dueño de la corrida —sus
+ * registros comprometidos y su paso aceptado—, no sobre la hoja visible: el
+ * zumbido sigue a la corrida, no a la pestaña que se mira.
+ */
+function energizedMotorsOf(
+  records: readonly CadeRecordModel[],
+  result: SimulationResult | null,
+): number {
+  if (result === null) return 0;
+  const loaded = new Set<number>();
+  for (const id of result.loads) loaded.add(Number(id.split(':')[0]));
+  let motores = 0;
+  for (const rec of records) {
+    if (rec.kind !== 'component') continue;
+    if (!result.energized.includes(apparatusKey(rec)) && !loaded.has(rec.id)) continue;
+    if (resolveSymbol(rec.code, rec.pins).group === 'motor') motores += 1;
+  }
+  return motores;
+}
 
 /**
  * Undo/redo devuelven el texto restaurado sin tocar `dirty`, así que una pestaña
@@ -333,6 +394,20 @@ const EMPTY_PINS: DocumentPins = { revision: null, items: [] };
  */
 function keepDirty(before: EditorState, after: EditorState): EditorState {
   return after.text === before.text || after.dirty ? after : { ...after, dirty: true };
+}
+
+/**
+ * Olvida la revisión de la marca de corte de un documento: la clave del mapa
+ * desaparece. Sin corte retenido no había marca, así que no cambia nada visible.
+ */
+function withoutFaultMark(
+  marks: Readonly<Record<DocumentId, string>>,
+  id: DocumentId,
+): Readonly<Record<DocumentId, string>> {
+  if (!(id in marks)) return marks;
+  const next = { ...marks };
+  delete next[id];
+  return next;
 }
 
 /** Copias de recuperación del navegador; no toca IndexedDB hasta que se usa. */
@@ -380,15 +455,41 @@ export interface AppProps {
 }
 
 export function App({ executor, managed }: AppProps = {}): JSX.Element {
-  const networkRef = useRef<Network | undefined>(undefined);
-  /** Motor TS por defecto: estable por instancia y con la red del documento. */
-  const defaultExecutor = useMemo(() => new TypeScriptEngine({ network: () => networkRef.current }), []);
-  const session = useMemo(
+  /**
+   * Sesiones de simulación por dueño. Cada documento recibe la suya —y su propia
+   * red comprometida— cuando se simula por primera vez: dos dibujos idénticos
+   * byte a byte no comparten ejecutor, aunque se miren desde la misma app.
+   */
+  const sessions = useMemo(
     () =>
-      managed !== undefined
-        ? new SimulationSession({ managed: managed.factory, timeoutMs: managed.timeoutMs })
-        : new SimulationSession({ executor: executor ?? defaultExecutor }),
-    [executor, managed, defaultExecutor],
+      new DocumentSessions(
+        managed !== undefined ? { managed } : executor !== undefined ? { executor } : {},
+      ),
+    [executor, managed],
+  );
+  useEffect(() => () => sessions.clear(), [sessions]);
+  /**
+   * Corrida por documento: dueño activo, paso aceptado, reloj, entradas y cortes
+   * retenidos. Es UNA ranura con dueño, no una ranura "del archivo abierto":
+   * mirar otra pestaña no la mueve ni la detiene.
+   */
+  const [simulationState, setSimulationState] = useState<DocumentSimulationState>(emptySimulation);
+  const simulationRef = useRef(simulationState);
+
+  /**
+   * Cada transición de la corrida pasa por acá: el ref se actualiza en el acto,
+   * así una respuesta asíncrona puede comparar contra lo vigente sin depender del
+   * próximo render.
+   */
+  const updateSimulation = useCallback(
+    (update: (state: DocumentSimulationState) => DocumentSimulationState): DocumentSimulationState => {
+      const next = update(simulationRef.current);
+      if (next === simulationRef.current) return next;
+      simulationRef.current = next;
+      setSimulationState(next);
+      return next;
+    },
+    [],
   );
   /**
    * Documentos abiertos: la colección es la fuente de verdad por dueño. Guarda
@@ -414,6 +515,34 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   const eventLog = activeDoc?.eventLog ?? EMPTY_EVENT_LOG;
   const eventLogHash = activeDoc?.eventLogHash ?? null;
   const pinnedBoard = activeDoc?.pins ?? EMPTY_PINS;
+  /**
+   * La corrida activa —una sola— y la del documento que se está mirando. Lo que
+   * el lienzo, los paneles y el pie muestran sale **sólo** de la segunda: el
+   * estado de A nunca se dibuja en B, ni siquiera con dibujos idénticos.
+   */
+  const run = activeRun(simulationState);
+  const runOwnerId = run?.documentId ?? null;
+  const runDocument = runOwnerId === null ? null : (documents.byId[runOwnerId] ?? null);
+  const runName = runDocument?.name ?? '';
+  const shownRun = runOf(simulationState, documentId);
+  /** Hay una corrida en curso en algún documento: gobierna el único Play/Stop. */
+  const runActive = run !== null;
+  /** El documento visible está simulando: gobierna edición, lienzo y controles. */
+  const running = shownRun?.running ?? false;
+  const snapshot = shownRun?.snapshot ?? null;
+  const accepted = shownRun?.accepted ?? null;
+  const pressedRecords = shownRun?.pressed ?? NO_RECORDS;
+  const protectionStates = shownRun?.protections ?? NO_PROTECTIONS;
+  const trippedProtections = shownRun?.tripped ?? NO_RECORDS;
+  const changeovers = shownRun?.changeovers ?? NO_CHANGEOVERS;
+  /** Corte retenido del documento visible (no el de la corrida de al lado). */
+  const lastFault = retainedFaultOf(simulationState, documentId);
+  /** El aviso de arranque espera al primer paso del documento visible. */
+  const startPending = shownRun !== null && !shownRun.running;
+  /** Fallo detectado: el diálogo nombra al dueño si la corrida es de otra pestaña. */
+  const [faultDialog, setFaultDialog] = useState<{ fault: SimulationFault; source: string | null } | null>(
+    null,
+  );
   /**
    * Edita el documento activo. Las operaciones síncronas de la UI apuntan a la
    * pestaña visible; las asíncronas capturan su dueño antes de esperar.
@@ -459,17 +588,6 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   const setRowVisibility = useCallback((visibility: boolean[] | null) => {
     setDocuments((docs) => updateActiveDocument(docs, (doc) => ({ ...doc, rowVisibility: visibility })));
   }, []);
-  const setEventLog = useCallback(
-    (update: SimulationEventLog | ((log: SimulationEventLog) => SimulationEventLog)) => {
-      setDocuments((docs) =>
-        updateActiveDocument(docs, (doc) => {
-          const log = typeof update === 'function' ? update(doc.eventLog) : update;
-          return log === doc.eventLog ? doc : { ...doc, eventLog: log };
-        }),
-      );
-    },
-    [],
-  );
   const setPinnedBoard = useCallback((update: (prev: DocumentPins) => DocumentPins) => {
     setDocuments((docs) =>
       updateActiveDocument(docs, (doc) => {
@@ -487,8 +605,6 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
       }),
     );
   }, []);
-  const [snapshot, setSnapshot] = useState<CircuitSnapshot | null>(null);
-  const [accepted, setAccepted] = useState<SimulationResult | null>(null);
   /** La barra de inserción puede acoplarse al borde inferior como franja fija. */
   const [insertionBarDocked, setInsertionBarDocked] = useState(false);
   const [placing, setPlacing] = useState<number | null>(null);
@@ -545,59 +661,27 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   // al pasar sobre los hijos del layout.
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
-  const [running, setRunning] = useState(false);
-  /** Token del documento abierto: un callback en vuelo no escribe en otro registro. */
-  const eventLogToken = useRef(0);
-  /** Fallo eléctrico detectado en el paso actual: abre el diálogo y para la simulación. */
-  const [faultDialog, setFaultDialog] = useState<SimulationFault | null>(null);
-  /**
-   * Último corte detectado, conservado después de cerrar el diálogo para que el
-   * aviso y la marca del lienzo sigan visibles hasta la próxima simulación o
-   * hasta que el usuario edite el esquema.
-   */
-  const [lastFault, setLastFault] = useState<SimulationFault | null>(null);
-  /** El aviso de arranque espera al primer paso calculado (ver el efecto). */
-  const [startPending, setStartPending] = useState(false);  /** Aparatos accionados durante la simulación (ids de registro). Un pulsador
-   * momentáneo entra acá mientras dura su pulso y sale solo. */
-  const [pressedRecords, setPressedRecords] = useState<number[]>([]);
-  /**
-   * Estado de las protecciones durante la simulación, por **designador literal**:
-   * `'closed'` conduce, `'open'` corta. Todas las piezas que comparten designador
-   * son un único aparato para CADe, así que comparten entrada (serie F). Sin
-   * entrada, vale el del código: en CADeSimu los automáticos, disyuntores y
-   * diferenciales arrancan **abiertos** y el usuario los cierra con un clic
-   * (`startsOpen`).
-   *
-   * `trippedProtections` son las que el usuario volvió a abrir después de
-   * cerrarlas: ésas se pintan de rojo.
-   */
-  const [protectionStates, setProtectionStates] = useState<ProtectionStates>({});
-  const [trippedProtections, setTrippedProtections] = useState<number[]>([]);
-  /** Posición de cada conmutador de dos posiciones, por id de registro. */
-  const [changeovers, setChangeovers] = useState<Record<string, number>>({});
-  /** Reloj de simulación para temporizadores (ms desde que arrancó). */
-  const [tick, setTick] = useState(0);
-  const timerStartRef = useRef(new Map<string, number>());
-  const timerDeStartRef = useRef(new Map<string, number>());
   /**
    * Pulsos momentáneos en curso, por id de registro. Un pulsador (8000-8007)
    * se acciona y vuelve solo, así que su soltada es un `setTimeout`; el handle
    * vive acá —claveado por registro, así se pueden pulsar dos botones a la
    * vez— para poder reiniciar el pulso con un segundo clic y para cancelarlo
-   * cuando la simulación se detiene (S5) o la app se desmonta.
+   * cuando la simulación se detiene (S5) o la app se desmonta. Son de la corrida
+   * activa: accionar otra pestaña no agenda nada acá.
    */
   const pulseTimers = useRef(new Map<number, number>());
 
+  // El reloj corre para la corrida activa aunque se esté mirando otra pestaña:
+  // el dueño sigue simulando y el paso aceptado se publica en SU registro.
+  const clockRunning = run?.running ?? false;
   useEffect(() => {
-    if (!running) {
-      timerStartRef.current.clear();
-      timerDeStartRef.current.clear();
-      setTick(0);
-      return;
-    }
-    const id = window.setInterval(() => setTick((t) => t + SIMULATION_TICK_MS), SIMULATION_TICK_MS);
+    if (!clockRunning) return;
+    const id = window.setInterval(
+      () => updateSimulation((state) => advanceClock(state, SIMULATION_TICK_MS)),
+      SIMULATION_TICK_MS,
+    );
     return () => window.clearInterval(id);
-  }, [running]);
+  }, [clockRunning, updateSimulation]);
 
   /**
    * Cancela los pulsos pendientes. Se llama al detener la simulación y al
@@ -614,6 +698,36 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   useEffect(() => clearPulses, [clearPulses]);
 
   /**
+   * Cierra la corrida del dueño: invalida su sesión, cancela sus pulsos y deja el
+   * registro cerrado con su motivo. No toca otros documentos.
+   */
+  const finishRun = useCallback(
+    (ownerId: DocumentId, reason: 'detenido' | 'falla' | 'transporte') => {
+      if (runOf(simulationRef.current, ownerId) === null) return;
+      sessions.sessionFor(ownerId).stop();
+      updateSimulation((state) => endRun(state, ownerId));
+      // El registro cierra con su propio motivo. La fila de la falla se escribió
+      // antes, en el observador; `endLog` es idempotente, así que un segundo
+      // cierre no reescribe el motivo real.
+      updateDoc(ownerId, (doc) => {
+        const log = endLog(doc.eventLog, reason, performance.now());
+        return log === doc.eventLog ? doc : { ...doc, eventLog: log };
+      });
+      clearPulses();
+    },
+    [sessions, updateSimulation, updateDoc, clearPulses],
+  );
+
+  /** La parada pedida por el usuario sobre la corrida vigente. */
+  const stopSimulation = useCallback((): void => {
+    const ownerId = simulationRef.current.ownerId;
+    if (ownerId === null) return;
+    finishRun(ownerId, 'detenido');
+    cue('simulación detiene');
+  }, [finishRun]);
+
+
+  /**
    * Acciona un pulsador momentáneo y agenda su vuelta. Un segundo clic durante
    * el pulso lo reinicia —no lo apaga— porque el aparato es un pulsador y no un
    * interruptor: se cancela el handle anterior y se vuelve a agendar.
@@ -623,31 +737,52 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
    * el razonamiento completo está junto a la constante
    * (`model/component-spec.ts`).
    */
-  const strikeMomentary = useCallback((id: number, code: number) => {
-    const pending = pulseTimers.current.get(id);
-    if (pending !== undefined) {
-      // El segundo clic reinicia el pulso: el anterior se suelta antes de que
-      // suene la nueva apretada, así el par press/release queda balanceado.
-      window.clearTimeout(pending);
-      cue('pulsador suelta');
-    }
-    setPressedRecords((prev) => [...applyClick(prev, id, code)]);
-    cue('pulsador aprieta');
-    pulseTimers.current.set(
-      id,
-      window.setTimeout(() => {
-        pulseTimers.current.delete(id);
-        setPressedRecords((prev) => prev.filter((p) => p !== id));
+  const strikeMomentary = useCallback(
+    (id: number, code: number) => {
+      const ownerId = simulationRef.current.ownerId;
+      if (ownerId === null) return;
+      const token = runOf(simulationRef.current, ownerId)?.token ?? null;
+      const pending = pulseTimers.current.get(id);
+      if (pending !== undefined) {
+        // El segundo clic reinicia el pulso: el anterior se suelta antes de que
+        // suene la nueva apretada, así el par press/release queda balanceado.
+        window.clearTimeout(pending);
         cue('pulsador suelta');
-      }, MOMENTARY_PULSE_MS),
-    );
-  }, []);
+      }
+      updateSimulation((state) =>
+        updateRun(state, ownerId, (current) => ({
+          ...current,
+          pressed: [...applyClick([...current.pressed], id, code)],
+        })),
+      );
+      cue('pulsador aprieta');
+      pulseTimers.current.set(
+        id,
+        window.setTimeout(() => {
+          pulseTimers.current.delete(id);
+          // Sólo la corrida que agendó el pulso puede soltarlo: si el dueño se
+          // detuvo y volvió a arrancar, este handle ya no manda.
+          updateSimulation((state) =>
+            updateRun(state, ownerId, (current) =>
+              current.token !== token ? current : { ...current, pressed: current.pressed.filter((p) => p !== id) },
+            ),
+          );
+          cue('pulsador suelta');
+        }, MOMENTARY_PULSE_MS),
+      );
+    },
+    [updateSimulation],
+  );
 
-  /** Aviso enfocado: se resalta en rojo en el lienzo. */
-  const [highlight, setHighlight] = useState<{ ids: number[]; at: Point | null } | null>(null);
-  /** Estado retenido: un contactor no olvida entre pasos (enclavamientos). */
-  const lastEnergized = useRef<Set<string>>(new Set());
-  const lastRunKeyRef = useRef<string | null>(null);
+  /** Aviso enfocado desde el panel: se resalta en rojo en el lienzo. */
+  const [focusMark, setFocusMark] = useState<{ ids: number[]; at: Point | null } | null>(null);
+  /**
+   * Revisión del texto con la que cada documento retuvo su corte. La marca del
+   * lienzo pertenece a **su documento** —dueño y revisión—, no a la pestaña que
+   * se mire: A no marca la hoja de B y editar A retira la marca, igual que con
+   * un solo documento. Es una referencia de identidad, no un estado eléctrico.
+   */
+  const [faultMarkRevision, setFaultMarkRevision] = useState<Readonly<Record<DocumentId, string>>>({});
   const startingRef = useRef(false);
   /**
    * Último frame que sonó (S5). La simulación se recalcula cada 100 ms aunque
@@ -721,20 +856,6 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   const [closeRequest, setCloseRequest] = useState<CloseRequest | null>(null);
   const closeRequestRef = useRef<CloseRequest | null>(null);
   /**
-   * Una corrida viva (o por arrancar) impide pasar a otro documento: cambiar de
-   * pestaña no puede detenerla. Un guardado en vuelo ya NO bloquea: la escritura
-   * termina en su destino capturado y sólo puede limpiar a su dueño.
-   */
-  const canTransferTabs = useCallback(
-    (action: string): boolean => {
-      if (!(running || startPending || startingRef.current)) return true;
-      flash(`no se puede ${action}: terminá o detené la simulación primero`, 'rechazo');
-      return false;
-    },
-    [running, startPending, flash],
-  );
-
-  /**
    * Observa el contenido y los atajos del dueño y devuelve su revisión vigente.
    * Síncrona y monótona: sirve para capturar antes de cualquier espera y para
    * volver a comprobar después.
@@ -792,29 +913,20 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
 
   /**
    * Descarta los transitorios de la vista: colocación, previews, cable a medio
-   * dibujar y estado efímero de la corrida. No toca el dibujo ni su historial.
+   * dibujar y el foco de un aviso. No toca el dibujo, su historial ni la corrida
+   * del dueño: mirar otra pestaña no detiene la simulación de la anterior.
    */
   const resetViewTransients = useCallback(() => {
     setPlacing(null);
     setPreview(null);
     setWireStart(null);
-    setSnapshot(null);
-    setAccepted(null);
     setFaultDialog(null);
-    setLastFault(null);
-    setHighlight(null);
-    setPressedRecords([]);
-    setProtectionStates({});
-    setTrippedProtections([]);
-    setChangeovers({});
-    lastEnergized.current = new Set();
-    lastRunKeyRef.current = null;
-    clearPulses();
-  }, [clearPulses]);
+    setFocusMark(null);
+  }, []);
 
   /**
-   * Enfoca una pestaña ya abierta. No vuelve a preguntar por la guardia: quien
-   * llama ya la evaluó (o es el final de un camino que la evaluó antes).
+   * Enfoca una pestaña ya abierta. Cambiar de pestaña no es un evento de la
+   * corrida: la simulación sigue con su dueño, se marque donde se marque.
    */
   const focusTab = useCallback(
     (id: DocumentId): void => {
@@ -825,14 +937,12 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     [resetViewTransients],
   );
 
-  /** Cambiar de pestaña: una corrida viva lo impide; un guardado en vuelo no. */
   const selectTab = useCallback(
     (id: DocumentId): void => {
       if (documentsRef.current.activeId === id) return;
-      if (!canTransferTabs('cambiar de documento')) return;
       focusTab(id);
     },
-    [canTransferTabs, focusTab],
+    [focusTab],
   );
 
   /**
@@ -843,6 +953,10 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   const closeTarget = useCallback(
     (id: DocumentId): void => {
       revisions.current = forgetRevision(revisions.current, id);
+      // Cerrar el dueño invalida su sesión y cancela lo que hubiera agendado.
+      sessions.close(id);
+      updateSimulation((state) => closeOwner(state, id));
+      setFaultMarkRevision((prev) => withoutFaultMark(prev, id));
       // Cerrar una pestaña de fondo no toca la vista ni los transitorios de la
       // activa: sólo se descartan cuando el cierre cambia lo que se muestra.
       if (documentsRef.current.activeId === id) resetViewTransients();
@@ -852,18 +966,22 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
         return openDocumentTab(next, { state: createEditor(blankDocument()), name: DEFAULT_FILE_NAME }).state;
       });
     },
-    [resetViewTransients],
+    [resetViewTransients, sessions, updateSimulation],
   );
 
   /**
    * Pide cerrar una pestaña. Un documento sucio no se descarta por su cuenta: se
-   * abre la decisión Guardar / Descartar / Cancelar sobre ESA pestaña.
+   * abre la decisión Guardar / Descartar / Cancelar sobre ESA pestaña. El dueño
+   * de la corrida no se cierra: primero se detiene su simulación.
    */
   const requestClose = useCallback(
     (id: DocumentId): void => {
       const target = documentById(documentsRef.current, id);
       if (target === null) return;
-      if (!canTransferTabs('cerrar un documento')) return;
+      if (simulationRef.current.ownerId === id) {
+        flash('no se puede cerrar el documento en simulación: detené la simulación primero', 'rechazo');
+        return;
+      }
       if (!target.state.dirty) {
         closeTarget(id);
         return;
@@ -872,7 +990,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
       closeRequestRef.current = request;
       setCloseRequest(request);
     },
-    [canTransferTabs, closeTarget, revisionFor],
+    [closeTarget, revisionFor, flash],
   );
 
   const onViewChange = useCallback((view: { x: number; y: number; k: number }): void => {
@@ -944,16 +1062,11 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
             rowVisibility: null,
           }).state,
       );
-      // Ninguna corrida puede estar viva acá (la guardia lo impide): se
-      // invalida igual lo que hubiera quedado en vuelo, para que una respuesta
-      // tardía no publique estado del dibujo anterior en el nuevo.
-      session.stop();
-      eventLogToken.current += 1;
-      setRunning(false);
-      setStartPending(false);
+      // Abrir no detiene nada: una corrida pertenece a su documento y sigue con
+      // él aunque la pestaña nueva pase a estar adelante.
       resetViewTransients();
     },
-    [session, resetViewTransients],
+    [resetViewTransients],
   );
 
   /**
@@ -1018,10 +1131,9 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
 
   /** «Nuevo»: un dibujo en blanco independiente, por el mismo camino validado. */
   const newProject = useCallback(() => {
-    if (!canTransferTabs('crear un proyecto nuevo')) return;
     if (!openLoaded(blankDocument(), DEFAULT_FILE_NAME)) return;
     flash('proyecto nuevo', 'proyecto nuevo');
-  }, [canTransferTabs, openLoaded, flash]);
+  }, [openLoaded, flash]);
 
   /**
    * Escribe el sidecar de atajos junto al destino. La primera vez pide el
@@ -1407,11 +1519,9 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
    */
   const openDocument = useCallback(async (): Promise<void> => {
     if (!hasFileSystemAccess()) {
-      if (!canTransferTabs('abrir otro documento')) return;
       fileInput.current?.click();
       return;
     }
-    if (!canTransferTabs('abrir otro documento')) return;
     let picked: Awaited<ReturnType<typeof pickOpenHandle>>;
     try {
       picked = await pickOpenHandle();
@@ -1424,12 +1534,10 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     // se enfoca la pestaña que ya la tiene. La igualdad la prueba el navegador.
     const sameWriter = await findWriterFor(documentsRef.current, picked.handle);
     if (sameWriter !== null) {
-      if (!canTransferTabs('enfocar el documento ya abierto')) return;
       focusTab(sameWriter);
       toast(`«${documentById(documentsRef.current, sameWriter)?.name ?? ''}» ya está abierto`);
       return;
     }
-    if (!canTransferTabs('abrir otro documento')) return;
     const { text, name } = await loadFile(picked.file);
     if (!isValidOpenText(text)) {
       flash('no se cargó: el archivo no parece un esquema CADe_SIMU', 'error');
@@ -1437,7 +1545,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     }
     if (!openLoaded(text, name, picked.handle)) return;
     cue('abrir archivo');
-  }, [openLoaded, isValidOpenText, flash, canTransferTabs, focusTab]);
+  }, [openLoaded, isValidOpenText, flash, focusTab]);
 
   /**
    * Drop de un archivo CADe sobre la app (S1). La extensión no importa: se
@@ -1449,18 +1557,16 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
    */
   const openDropped = useCallback(
     async (file: File): Promise<void> => {
-      if (!canTransferTabs('abrir otro documento')) return;
       const { text, name } = await loadFile(file);
       if (!isValidOpenText(text)) {
         flash('no se cargó: el archivo no parece un esquema CADe_SIMU', 'error');
         return;
       }
-      if (!canTransferTabs('abrir otro documento')) return;
       if (!openLoaded(text, name)) return;
       cue('abrir archivo');
       toast(`abierto ${name}`);
     },
-    [flash, openLoaded, isValidOpenText, canTransferTabs],
+    [flash, openLoaded, isValidOpenText],
   );
 
   /**
@@ -1652,11 +1758,25 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     // ni arrastrar al circuito, que ahora la reutiliza.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project, state?.text]);
-  // El adaptador TS reutiliza la red del documento al armar el circuito: es una
-  // optimización in-process, fuera del contrato v1 (el wire no la transporta).
+  /**
+   * La red comprometida del documento visible se registra en SU dueño: el motor
+   * de ese documento la reutiliza, y el de otra pestaña no la ve nunca.
+   */
   useEffect(() => {
-    networkRef.current = network;
-  }, [network]);
+    if (documentId === null) return;
+    sessions.setNetwork(documentId, network);
+  }, [documentId, network, sessions]);
+
+  /**
+   * Los registros del dueño son los de SU documento, aunque se esté mirando otra
+   * pestaña: si ese dibujo cambia, la corrida se recarga con el texto vigente y
+   * nunca con el de la hoja visible de otro.
+   */
+  useEffect(() => {
+    if (runDocument === null) return;
+    const records = projectOf(runDocument.state).records;
+    updateSimulation((state) => setRunRecords(state, runDocument.id, records));
+  }, [runDocument, updateSimulation]);
   const findings = useMemo(() => validate(project?.records ?? [], network), [project, network]);
   /**
    * Fase por cable para el lienzo: sólo Neon y Clara pintan L1/L2/L3 con colores
@@ -1674,49 +1794,29 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     [lastFault, project],
   );
   const allFindings = faultAviso ? [...findings, faultAviso] : findings;
-
   /**
-   * Circuito armado desde el dibujo: la alimentación sale de los símbolos de
-   * alimentación (3000/3001/…) y de los tipos de cable, como en CADe_SIMU.
-   * No hay marcas manuales de fase/neutro.
-   *
-   * Las protecciones que el usuario no cerró quedan fuera del circuito: en
-   * CADeSimu arrancan abiertas.
+   * Marca del corte del documento visible: sale del corte retenido de ESE
+   * documento, con su dueño y su revisión. Mirar otra pestaña no la pinta ahí y
+   * volver a su dueño la repinta en el punto del corte; editarlo la retira.
    */
-  /**
-   * Protecciones abiertas para el load: las que el usuario cerró con el
-   * interruptor manual. En CADeSimu los automáticos/disyuntores arrancan abiertos.
-   */
-  const openProtectionIds = useMemo(() => {
-    const open = new Set<number>();
-    if (!project) return open;
-    for (const rec of project.records) {
-      if (rec.kind !== 'component') continue;
-      if (!isProtectionCode(rec.code)) continue;
-      if (protectionStateOf(rec.code, protectionStates[apparatusKey(rec)]) === 'open') open.add(rec.id);
-    }
-    return open;
-  }, [project, protectionStates]);
+  const faultMark = useMemo(() => {
+    if (documentId === null || faultAviso === null) return null;
+    if (faultMarkRevision[documentId] !== state?.text) return null;
+    return { ids: [...faultAviso.ids], at: faultAviso.at ?? null };
+  }, [documentId, faultAviso, faultMarkRevision, state?.text]);
 
   /**
    * Posición de cada conmutador. Un conmutador que comparte designador con una
    * protección es su contacto auxiliar: no se acciona por separado, sigue al
-   * disyuntor (`sim/apparatus.ts`).
+   * disyuntor (`sim/apparatus.ts`). El circuito armado sale del dibujo: la
+   * alimentación viene de los símbolos de alimentación y, como en CADeSimu, las
+   * protecciones que el usuario no cerró quedan abiertas (lo resuelve
+   * `openProtectionsOf` al cargar el circuito del dueño).
    */
   const positions = useMemo(() => {
     if (!project) return {};
     return changeoverPositions(project.records, protectionStates, changeovers);
   }, [project, protectionStates, changeovers]);
-
-  const pressed = useMemo(() => {
-    const out = new Set<string>();
-    if (!snapshot) return out;
-    for (const device of snapshot.devices) {
-      const recordId = Number(device.id.split(':')[0]);
-      if (pressedRecords.includes(recordId)) out.add(device.id);
-    }
-    return out;
-  }, [snapshot, pressedRecords]);
 
   /**
    * Filas del panel de controles fijados: cada fijado resuelto contra los
@@ -1751,120 +1851,99 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
 
   /**
    * Un paso de simulación: el estado del solver más los temporizadores que ya
-   * cumplieron el retardo. Ese segundo dato vivía en un ref que se escribía en
-   * pleno render y sólo lo leía `visualStates`; ahora viaja con el paso, así el
-   * render no muta nada y el lienzo no se queda un paso atrás.
-   *
-   * Las dependencias son exactamente lo que el callback lee: `running`, `snapshot`,
-   * `accepted`, `simulationTimers`. Sin `positions`, accionar un
-   * conmutador (o el auxiliar de una protección) no llegaba al solver hasta el
-   * tick siguiente.
+   * cumplieron el retardo. El plan es puro y se deriva del dueño: el render no
+   * muta nada y el lienzo no se queda un paso atrás.
    */
-  const simulationTimers = useMemo(() => {
-    if (!snapshot) return null;
-    const timerParts = new Set(snapshot.devices.filter((d) => d.timer).map((d) => d.part));
-    const timers = new Map<string, { onReady: boolean; offReady: boolean }>();
-    for (const part of timerParts) {
-      const coilOn = lastEnergized.current.has(part);
-      if (coilOn) {
-        if (!timerStartRef.current.has(part)) {
-          timerStartRef.current.set(part, tick);
-          timerDeStartRef.current.delete(part);
-        }
-        const elapsed = tick - (timerStartRef.current.get(part) ?? tick);
-        timers.set(part, { onReady: elapsed >= 1000, offReady: false });
-      } else {
-        timerStartRef.current.delete(part);
-        if (!timerDeStartRef.current.has(part)) timerDeStartRef.current.set(part, tick);
-        const elapsed = tick - (timerDeStartRef.current.get(part) ?? tick);
-        timers.set(part, { onReady: false, offReady: elapsed < 1000 });
-      }
-    }
-    const timerReady = new Set<number>();
-    for (const d of snapshot.devices) {
-      if (d.timer && timers.get(d.part)?.onReady) timerReady.add(Number(d.id.split(':')[0]));
-    }
-    return { timers, timerReady };
-  }, [snapshot, tick]);
+  const stepTimers = useMemo(() => (shownRun === null ? null : timerPlanOf(shownRun)), [shownRun]);
 
   const step = useMemo(() => {
-    if (!running || !snapshot || !accepted || !simulationTimers) return null;
+    if (!running || !shownRun || !accepted || stepTimers === null) return null;
     return {
       state: accepted,
-      timerReady: simulationTimers.timerReady,
-      fault: toSimulationFault(accepted.fault),
+      timerReady: stepTimers.timerReady,
+      fault: shownRun.fault,
     };
-  }, [running, snapshot, accepted, simulationTimers]);
+  }, [running, shownRun, accepted, stepTimers]);
 
   const simulation = step === null ? null : step.state;
   const timerReady = step === null ? NO_TIMER_READY : step.timerReady;
-  const fault = step === null ? null : step.fault;
 
   /**
-   * Despacha el `simulate` del arranque contra la sesión: el resultado viaja por
-   * el contrato versionado y sólo se aplica cuando el load vigente sigue vigente.
-   * Re-despacha cuando cambian las entradas (pulsador, conmutador, protecciones)
-   * y no se haya despachado ya para esa combinación exacta.
+   * Despacha el `simulate` contra la sesión DEL DUEÑO: el resultado viaja por el
+   * contrato versionado y sólo se aplica si la corrida (documento + token) sigue
+   * siendo la vigente. Re-despacha cuando cambian las entradas (pulsador,
+   * conmutador, protecciones) y no se haya despachado ya para esa combinación
+   * exacta. Los registros son los del dueño: mirar otra pestaña no cambia qué se
+   * simula.
    */
   useEffect(() => {
-    if (!running) {
-      lastRunKeyRef.current = null;
-      return;
-    }
-    if (!snapshot) return;
-    if (!project) return;
-    if (!simulationTimers) return;
-    const runKey = JSON.stringify({
-      pressed: [...pressed].sort(),
-      positions,
-      protections: [...openProtectionIds].sort(),
-    });
-    if (lastRunKeyRef.current === runKey) return;
-    lastRunKeyRef.current = runKey;
-    const run = async (): Promise<void> => {
-      // Cambios de protecciones abiertas invalidan el circuito: `ensureLoad`
-      // recarga sólo cuando la clave (documento + protecciones) cambió.
-      const loadOutcome = await session.ensureLoad({
-        records: project.records,
-        openRecords: openProtectionIds,
-      });
-      // La clave activa decide: un re-render con la misma clave no descarta el
-      // resultado; un paro o un cambio de entradas sí.
-      if (lastRunKeyRef.current !== runKey) return;
+    const current = activeRun(simulationState);
+    if (current === null || !current.running || current.snapshot === null) return;
+    const runKey = dispatchKeyOf(current);
+    if (current.lastDispatchKey === runKey) return;
+    const ownerId = current.documentId;
+    const token = current.token;
+    // El cambio de protecciones abiertas invalida el circuito: `ensureLoad`
+    // recarga sólo cuando la clave (documento + protecciones) cambió.
+    const openRecords = openProtectionsOf(current.records, current.protections);
+    const inputs = simulationInputsOf(current);
+    // La clave se consume antes de esperar: un re-render con la misma clave no
+    // re-despacha, y un paro o un cambio de entradas sí descartan la respuesta.
+    updateSimulation((state) => withDispatchKey(state, ownerId, token, runKey));
+    const session = sessions.sessionFor(ownerId);
+    void (async () => {
+      const loadOutcome = await session.ensureLoad({ records: current.records, openRecords });
+      if (!isCurrentRun(simulationRef.current, ownerId, token)) return;
       if (!loadOutcome.ok) {
-        setAccepted(null);
+        updateSimulation((state) => clearAccepted(state, ownerId, token));
         return;
       }
-      const outcome = await session.simulate({
-        records: project.records,
-        openRecords: openProtectionIds,
-        inputs: {
-          pressed: [...pressed],
-          protections: {},
-          changeovers: Object.fromEntries(Object.entries(positions)),
-          timers: Object.fromEntries([...simulationTimers.timers.entries()]),
-          latched: [...lastEnergized.current],
-          reset: [],
-          initialEnergized: [...lastEnergized.current],
-          maxIterations: undefined,
-        },
-      });
-      if (lastRunKeyRef.current !== runKey) return;
+      updateSimulation((state) =>
+        loadAccepted(state, {
+          documentId: ownerId,
+          token,
+          revision: loadOutcome.revision,
+          snapshot: loadOutcome.snapshot,
+        }),
+      );
+      const outcome = await session.simulate({ records: current.records, openRecords, inputs });
+      if (!isCurrentRun(simulationRef.current, ownerId, token)) return;
       if (outcome.ok) {
-        setAccepted(outcome.result);
+        updateSimulation((state) =>
+          frameAccepted(state, { documentId: ownerId, token, revision: outcome.revision, result: outcome.result }),
+        );
         return;
       }
-      setAccepted(null);
+      // La caída de transporte de la corrida VIGENTE la termina (y cierra su
+      // registro con ese motivo); un rechazo del motor sólo retira el paso. Una
+      // respuesta vieja no hace ninguna de las dos cosas: `isCurrentRun` ya la
+      // descartó más arriba.
       if (outcome.transportFailed) {
-        // El ejecutor dejó de responder: la corrida termina y no se reanuda
-        // sola; el próximo arranque explícito vuelve a cargar antes de simular.
-        setRunning(false);
-        setStartPending(false);
-        setEventLog((log) => endLog(log, 'transporte', performance.now()));
+        finishRun(ownerId, 'transporte');
+        return;
       }
+      updateSimulation((state) =>
+        frameFailed(state, { documentId: ownerId, token, transportFailed: false }),
+      );
+    })();
+  }, [simulationState, sessions, updateSimulation, finishRun]);
+
+  /**
+   * Paso **ya aceptado** del dueño de la corrida, con lo que necesita el audio,
+   * el registro y los avisos. Se calcula desde la corrida y no desde la pestaña
+   * visible: un corte de A sigue siendo de A aunque se esté mirando B.
+   */
+  const runFrame = useMemo(() => {
+    if (run === null || !run.running || run.accepted === null) return null;
+    return {
+      documentId: run.documentId,
+      token: run.token,
+      records: run.records,
+      state: run.accepted,
+      tripped: run.tripped,
+      fault: run.fault,
     };
-    void run();
-  }, [running, snapshot, project, openProtectionIds, simulationTimers, pressed, positions]);
+  }, [run]);
 
   /**
    * Estado retenido del paso anterior: se avanza en un efecto, no durante el
@@ -1873,18 +1952,19 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
    * y React vacía los efectos pendientes antes del próximo render, así que la
    * secuencia de conjuntos energizados es la misma que antes.
    *
-   * El reinicio también vive acá (`step === null` cuando se detiene): así el
-   * último efecto del último commit es siempre el que deja el valor, y un efecto
+   * El reinicio también vive acá (sin paso cuando se detiene): así el último
+   * efecto del último commit es siempre el que deja el valor, y un efecto
    * pendiente del tick anterior no puede reponer el estado de una corrida vieja.
    */
   useEffect(() => {
-    const energized: ReadonlySet<string> = step ? new Set<string>(step.state.energized) : new Set<string>();
-    const tripped: ReadonlySet<number> = new Set(trippedProtections);
+    const energized: ReadonlySet<string> = runFrame
+      ? new Set<string>(runFrame.state.energized)
+      : new Set<string>();
+    const tripped: ReadonlySet<number> = new Set<number>(runFrame?.tripped ?? NO_RECORDS);
     const previous = audioFrame.current;
     audioFrame.current = { energized, tripped };
-    lastEnergized.current = step ? new Set<string>(step.state.energized) : new Set<string>();
     // Detener la simulación no es un flanco: sin paso no hay nada que sonar.
-    if (!step) return;
+    if (!runFrame) return;
     for (const part of energized) {
       if (!previous.energized.has(part)) cue('bobina energizada');
     }
@@ -1894,90 +1974,82 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     for (const id of tripped) {
       if (!previous.tripped.has(id)) cue('protección disparada');
     }
-  }, [step, trippedProtections]);
-
-  /**
-   * Resuelve el id de un aparato a su rótulo verificado. Sin registro de
-   * componente no hay destino: la fila del registro queda informativa.
-   */
-  const eventTarget = useCallback(
-    (id: string): SimulationEventTarget | null => {
-      const recordId = Number(id);
-      if (!project || !Number.isInteger(recordId)) return null;
-      const rec = project.records.find(
-        (candidate) => candidate.id === recordId && candidate.kind === 'component',
-      );
-      if (!rec) return null;
-      return {
-        recordId: rec.id,
-        designator: rec.designator,
-        sheet: rec.sheet,
-        label: rec.designator === '' ? `Componente ${rec.id}` : rec.designator,
-      };
-    },
-    [project],
-  );
+  }, [runFrame]);
 
   /**
    * Registro de simulación: observa el paso **ya aceptado** y las protecciones
    * disparadas, sin volver a llamar al solver ni leer el DOM. Sólo anota
-   * cambios de la muestra: un frame repetido no inventa flancos.
+   * cambios de la muestra: un frame repetido no inventa flancos. Se escribe en
+   * el registro del DUEÑO, así el de A no aparece en B ni al revés.
    */
   useEffect(() => {
-    if (!step) return;
+    if (!runFrame) return;
+    const ownerId = runFrame.documentId;
+    const records = runFrame.records;
     const now = performance.now();
-    setEventLog((log) =>
-      observeSample(
-        log,
+    updateDoc(ownerId, (doc) => {
+      const log = observeSample(
+        doc.eventLog,
         {
-          energized: step.state.energized,
-          tripped: trippedProtections.map(String),
-          fault: step.fault ? { detail: 'Falla eléctrica detectada' } : null,
+          energized: runFrame.state.energized,
+          tripped: runFrame.tripped.map(String),
+          fault: runFrame.fault ? { detail: 'Falla eléctrica detectada' } : null,
         },
         now,
-        eventTarget,
-      ),
-    );
-  }, [step, trippedProtections, eventTarget]);
+        (id) => eventTargetIn(records, id),
+      );
+      return log === doc.eventLog ? doc : { ...doc, eventLog: log };
+    });
+  }, [runFrame, updateDoc]);
 
   /**
    * Un corte detectado es un flanco: CADe para la simulación y muestra el error.
-   * Se hace en efecto, no durante el render, y se limpia el estado transitorio
-   * igual que en el botón de parada para que no sobreviva un pulso agendado.
+   * El dueño puede estar en segundo plano: el corte se le atribuye por nombre y
+   * el diálogo lo dice, en vez de aparentar que es del documento visible.
    */
   useEffect(() => {
-    if (!fault) return;
-    setRunning(false);
-    setStartPending(false);
-    clearPulses();
-    setPressedRecords([]);
-    setProtectionStates({});
-    setTrippedProtections([]);
-    setChangeovers({});
-    lastEnergized.current = new Set();
-    // El registro cierra con su propio motivo. La fila de la falla se escribió
-    // antes, en el observador; `endLog` es idempotente, así que un segundo
-    // cierre no reescribe el motivo real.
-    setEventLog((log) => endLog(log, 'falla', performance.now()));
-    setFaultDialog(fault);
-    // El mismo corte entra al sistema de avisos: queda en la lista y el lienzo
-    // marca el punto detectado, aunque el diálogo se cierre.
-    setLastFault(fault);
-    const aviso = project ? faultFinding(project.records, fault) : null;
-    setHighlight({ ids: aviso?.ids ?? fault.recordIds, at: aviso?.at ?? null });
-    setSheetView('avisos');
-    setPropertiesOpen(true);
+    if (!runFrame || runFrame.fault === null) return;
+    const faulted = runFrame.fault;
+    const ownerId = runFrame.documentId;
+    const owner = documentById(documentsRef.current, ownerId);
+    finishRun(ownerId, 'falla');
     cue('error');
-  }, [fault, clearPulses, project]);
+    // La marca se retiene con la revisión del dibujo del DUEÑO: se dibuja cuando
+    // ese documento es el visible y su texto sigue siendo el del corte.
+    const revision = owner?.state.text;
+    if (revision !== undefined) {
+      setFaultMarkRevision((prev) =>
+        prev[ownerId] === revision ? prev : { ...prev, [ownerId]: revision },
+      );
+    }
+    // El mismo corte entra al sistema de avisos del documento visible cuando el
+    // dueño es el documento visible: queda en la lista y marca el punto.
+    if (documentsRef.current.activeId === ownerId) {
+      // Un corte nuevo reemplaza el foco anterior: la marca que se ve es la suya.
+      setFocusMark(null);
+      setSheetView('avisos');
+      setPropertiesOpen(true);
+      setFaultDialog({ fault: faulted, source: null });
+      return;
+    }
+    setFaultDialog({ fault: faulted, source: owner?.name ?? '' });
+  }, [runFrame, finishRun]);
 
   // Editar el esquema invalida un corte de simulación previo: el aviso dejaría
   // de describir el dibujo actual y la marca quedaría en un punto ya movido.
   // La marca de «Ir» no se borra acá: cada documento la guarda con la revisión
-  // en la que se pidió, y sólo se dibuja si el texto sigue siendo ése.
+  // en la que se pidió, y sólo se dibuja si el texto sigue siendo ése. Cambiar
+  // de pestaña no edita: el corte retenido de cada documento es suyo.
+  const editWatch = useRef<{ id: DocumentId | null; text: string }>({ id: null, text: '' });
   useEffect(() => {
-    setLastFault(null);
-    setHighlight(null);
-  }, [state?.text]);
+    const previous = editWatch.current;
+    const text = state?.text ?? '';
+    editWatch.current = { id: documentId, text };
+    setFocusMark(null);
+    if (documentId === null || previous.id !== documentId || previous.text === text) return;
+    updateSimulation((current) => clearRetainedFault(current, documentId));
+    setFaultMarkRevision((prev) => withoutFaultMark(prev, documentId));
+  }, [documentId, state?.text, updateSimulation]);
 
   /**
    * Un cambio comprometido del dibujo invalida los controles fijados: editar,
@@ -2081,11 +2153,14 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   /**
    * Aviso de arranque: usa el MISMO resultado que el badge (este `step`), no un
    * `simulate()` aparte que no veía `pressed`, `timers`, `changeovers` ni
-   * `latched` y podía contradecirlo. Por eso espera al primer paso calculado.
+   * `latched` y podía contradecirlo. Por eso espera al primer paso calculado, y
+   * sólo avisa cuando el dueño de la corrida es el documento visible.
    */
+  const startAnnounced = useRef<number | null>(null);
   useEffect(() => {
-    if (!startPending || !simulation) return;
-    setStartPending(false);
+    if (!startPending || !simulation || run === null) return;
+    if (startAnnounced.current === run.token) return;
+    startAnnounced.current = run.token;
     const count = simulation.energized.length;
     flash(
       simulation.stable
@@ -2093,7 +2168,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
         : 'la maniobra no converge: revisá los enclavamientos',
       simulation.stable ? undefined : 'error',
     );
-  }, [startPending, simulation, flash]);
+  }, [startPending, simulation, run, flash]);
 
   /** Registros cuyo aparato quedó energizado: bobina, lámpara o motor. */
   const live = useMemo(() => {
@@ -2118,27 +2193,31 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   );
 
   /**
-   * Motores energizados (S10): los mismos que el lienzo dibuja girando.
+   * Motores energizados (S10): los mismos que el lienzo dibuja girando, pero
+   * contados sobre el DUEÑO de la corrida —sus registros comprometidos y su paso
+   * aceptado—, no sobre la hoja visible.
    *
    * El zumbido es uno solo para todos, así que lo único que hace falta es la
-   * cantidad: la amplitud sale de ella y tiene techo.
+   * cantidad: la amplitud sale de ella y tiene techo. Mirar otra pestaña no
+   * cambia qué se simula, así que tampoco cambia qué suena.
    */
-  const motoresEnergizados = useMemo(() => {
-    if (!project) return 0;
-    let motores = 0;
-    for (const rec of project.records) {
-      if (rec.kind !== 'component') continue;
-      if (!live.has(rec.id)) continue;
-      if (resolveSymbol(rec.code, rec.pins).group === 'motor') motores += 1;
-    }
-    return motores;
-  }, [project, live]);
+  const humMotors = useMemo(
+    () => (run === null ? 0 : energizedMotorsOf(run.records, run.accepted)),
+    [run?.records, run?.accepted],
+  );
+  /** La corrida del dueño está andando (no la de la pestaña visible). */
+  const humRunning = run?.running ?? false;
+  /** Hay corrida y su dueño no es el documento visible: zumbido de fondo. */
+  const humBackground = run !== null && runOwnerId !== documentId;
 
   /**
-   * Zumbido del motor (S10): se enciende en el flanco de un motor que pasa a
-   * estar energizado y baja a 0 cuando deja de haber alguno, cuando se detiene
-   * la simulación, con el mute maestro y con el interruptor propio apagado. La
-   * pestaña oculta la resuelve `motor-hum.ts`.
+   * Zumbido del motor (S10): sigue a la CORRIDA, no a la pestaña visible. Se
+   * enciende en el flanco de un motor que pasa a estar energizado y baja a 0
+   * cuando deja de haber alguno, cuando se detiene la simulación, con el mute
+   * maestro y con el interruptor propio apagado. Con el dueño en otra pestaña
+   * no se calla: pasa a segundo plano, atenuado y más opaco (`fondo`), y vuelve
+   * a primer plano al volver a su pestaña. La pestaña oculta la resuelve
+   * `motor-hum.ts`.
    *
    * `setMotorHum` es idempotente: repetir el mismo estado no reinicia el ataque
    * ni hace clic, así que este efecto puede correr en cada frame sin sonar de
@@ -2146,11 +2225,12 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
    */
   useEffect(() => {
     setMotorHum({
-      motoresEnergizados,
-      simulando: running,
+      motoresEnergizados: humMotors,
+      simulando: humRunning,
+      fondo: humBackground,
       ajustes: { silenciado: settings.silenciado, sonidoMotor: settings.sonidoMotor },
     });
-  }, [motoresEnergizados, running, settings.silenciado, settings.sonidoMotor]);
+  }, [humMotors, humRunning, humBackground, settings.silenciado, settings.sonidoMotor]);
 
   /**
    * Contactos cerrados en este estado: la hoja se dibuja apoyada.
@@ -2232,56 +2312,78 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     [project, running, live, closedContacts, pressedRecords, trippedProtections, timerReady],
   );
 
+  /**
+   * **Simular documento**: arranca SÓLO el documento seleccionado. Sólo puede
+   * haber una corrida: si otra pestaña está simulando, primero se detiene. El
+   * dueño se captura antes de esperar, y la respuesta se aplica únicamente si esa
+   * corrida —documento y token— sigue siendo la vigente.
+   */
   const startSimulation = async (): Promise<void> => {
-    if (!project) {
+    const owner = activeDocument(documentsRef.current);
+    if (owner === null) return;
+    const ownerProject = projectOf(owner.state);
+    if (!ownerProject) {
       flash('el dibujo no tiene alimentación: agregá un símbolo de fase y otro de neutro', 'error');
+      return;
+    }
+    const active = activeRun(simulationRef.current);
+    if (active !== null) {
+      const activeName = documentsRef.current.byId[active.documentId]?.name ?? '';
+      flash(
+        `no se puede simular otro documento: hay una simulación en curso en «${activeName}»; detenela primero`,
+        'rechazo',
+      );
       return;
     }
     if (startingRef.current) return;
     startingRef.current = true;
-    // Token y dueño del documento al arrancar: si el dibujo se reemplaza
-    // mientras el motor responde, este arranque no abre un registro ajeno.
-    const token = eventLogToken.current;
-    const ownerId = documentsRef.current.activeId;
+    const ownerId = owner.id;
+    const begun = updateSimulation((state) => beginRun(state, { documentId: ownerId, records: ownerProject.records }));
+    const started = runOf(begun, ownerId);
+    if (started === null) {
+      startingRef.current = false;
+      return;
+    }
+    const token = started.token;
     try {
       setFaultDialog(null);
       // Un nuevo arranque invalida el corte anterior y su marca en el lienzo.
-      setLastFault(null);
-      setHighlight(null);
+      setFocusMark(null);
+      setFaultMarkRevision((prev) => withoutFaultMark(prev, ownerId));
+      const openRecords = openProtectionsOf(ownerProject.records, started.protections);
+      // La red y la sesión son las de ESTE documento.
+      sessions.setNetwork(ownerId, network);
+      const session = sessions.sessionFor(ownerId);
       const epochBefore = session.currentEpoch;
-      const outcome = await session.ensureLoad({
-        records: project.records,
-        openRecords: openProtectionIds,
-      });
+      const outcome = await session.ensureLoad({ records: ownerProject.records, openRecords });
+      // Un paro, un cierre o un dibujo distinto durante el vuelo deja este
+      // arranque sin dueño: no se reanuda la corrida.
+      if (!isCurrentRun(simulationRef.current, ownerId, token)) return;
       // Si un paro movió la generación durante el vuelo (más allá del propio
-      // incremento que el load hace sobre la generación), no se reanuda la corrida.
+      // incremento que el load hace sobre la generación), tampoco.
       if (session.currentEpoch > epochBefore + 1) {
-        setRunning(false);
-        setStartPending(false);
-        return;
-      }
-      if (eventLogToken.current !== token) {
-        setRunning(false);
-        setStartPending(false);
+        updateSimulation((state) => endRun(state, ownerId));
         return;
       }
       if (!outcome.ok) {
         // Sin revisión cargada aceptada (fallo de build o transporte): no se
         // puede afirmar “sin alimentación” desde un pendiente o un fallo del motor.
-        setRunning(false);
-        setStartPending(false);
+        updateSimulation((state) => endRun(state, ownerId));
         if (outcome.error?.code === 'circuit_build_failed') {
           flash('el dibujo no tiene alimentación: agregá un símbolo de fase y otro de neutro', 'error');
         }
         return;
       }
-      setSnapshot(outcome.snapshot);
-      setAccepted(null);
-      setRunning(true);
+      updateSimulation((state) =>
+        loadAccepted(state, {
+          documentId: ownerId,
+          token,
+          revision: outcome.revision,
+          snapshot: outcome.snapshot,
+        }),
+      );
       // Registro nuevo sólo en el arranque aceptado: un intento fallido o viejo
       // no borra el registro anterior, que sigue disponible para inspección.
-      // Se escribe por dueño: un arranque en vuelo nunca abre el registro de
-      // otra pestaña.
       updateDoc(ownerId, (doc) => ({
         ...doc,
         eventLog: beginLog(performance.now(), { energized: [], tripped: [], fault: null }),
@@ -2290,32 +2392,21 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
       cue('simulación inicia');
       // El aviso lo da el efecto, con el primer paso aceptado por la sesión: el
       // mismo resultado que muestra el badge del pie.
-      setStartPending(true);
     } finally {
       startingRef.current = false;
     }
   };
 
+  /**
+   * El único Play/Stop actúa sobre LA CORRIDA, no sobre la pestaña visible: con
+   * A simulando y B a la vista, el control detiene a A.
+   */
   const toggleSimulation = (): void => {
     // El botón es un gesto real: sirve para desbloquear el audio aunque el
     // usuario haya llegado hasta acá sin tocar nada más.
     unlockAudio();
-    if (running) {
-      // El paro invalida la corrida activa de la sesión: una respuesta tardía
-      // no puede reactivar una simulación detenida.
-      session.stop();
-      setEventLog((log) => endLog(log, 'detenido', performance.now()));
-      setRunning(false);
-      cue('simulación detiene');
-      setStartPending(false);
-      // Primero los timers: soltar un pulso que quedó agendado no puede
-      // sobrevivir a la parada (S5).
-      clearPulses();
-      setPressedRecords([]);
-      setProtectionStates({});
-      setTrippedProtections([]);
-      setChangeovers({});
-      lastEnergized.current = new Set();
+    if (simulationRef.current.ownerId !== null) {
+      stopSimulation();
       return;
     }
     void startSimulation();
@@ -2419,16 +2510,28 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     }
   }, [state?.selection, sheetView]);
 
-  /** Accionar un aparato: la misma lógica para el clic y para su atajo por teclado. */
+  /**
+   * Accionar un aparato: la misma lógica para el clic y para su atajo por teclado.
+   *
+   * Sólo acciona sobre la corrida del documento visible cuando ESA corrida es la
+   * del documento: un clic en B mientras A simula no toca a A, y un control
+   * fijado de otra pestaña no puede accionar la corrida ajena.
+   */
   const activateRecord = useCallback(
     (id: number): boolean => {
-      const records = projectOf(state!).records;
+      if (!state || documentId === null) return false;
+      const current = runOf(simulationRef.current, documentId);
+      if (current === null || !current.running) return false;
+      const records = projectOf(state).records;
       const code = records.find((r) => r.id === id)?.code ?? -1;
+      const change = (update: (run: DocumentRun) => DocumentRun): void => {
+        updateSimulation((current) => updateRun(current, documentId, update));
+      };
       if (isPushable(code)) {
         if (isMomentary(code)) {
           strikeMomentary(id, code);
         } else {
-          setPressedRecords((prev) => [...applyClick(prev, id, code)]);
+          change((run) => ({ ...run, pressed: [...applyClick([...run.pressed], id, code)] }));
           cue('accionar');
         }
         return true;
@@ -2436,26 +2539,33 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
       if (isChangeover(code)) {
         const rec = records.find((r) => r.id === id);
         if (rec && linkedProtection(records, rec)) return false;
-        setChangeovers((prev) => ({ ...prev, [String(id)]: prev[String(id)] === 1 ? 0 : 1 }));
+        change((run) => ({
+          ...run,
+          changeovers: { ...run.changeovers, [String(id)]: run.changeovers[String(id)] === 1 ? 0 : 1 },
+        }));
         cue('accionar');
         return true;
       }
       if (isProtectionCode(code)) {
         const rec = records.find((r) => r.id === id)!;
         const key = apparatusKey(rec);
-        const current = protectionStateOf(code, protectionStates[key]);
-        const next = current === 'closed' ? 'open' : 'closed';
-        setProtectionStates((prev) => ({ ...prev, [key]: next }));
-        setTrippedProtections((prev) =>
-          next === 'open' && current === 'closed'
-            ? [...new Set([...prev, ...groupIdsWith(records, rec)])]
-            : prev,
-        );
+        change((run) => {
+          const currentState = protectionStateOf(code, run.protections[key]);
+          const next = currentState === 'closed' ? 'open' : 'closed';
+          return {
+            ...run,
+            protections: { ...run.protections, [key]: next },
+            tripped:
+              next === 'open' && currentState === 'closed'
+                ? [...new Set([...run.tripped, ...groupIdsWith(records, rec)])]
+                : run.tripped,
+          };
+        });
         return true;
       }
       return false;
     },
-    [state, protectionStates, strikeMomentary],
+    [state, documentId, updateSimulation, strikeMomentary],
   );
 
   /**
@@ -2914,7 +3024,6 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
                           <MenubarItem
                             key={s.name}
                             onSelect={() => {
-                              if (!canTransferTabs('abrir un ejemplo')) return;
                               void loadSample(s).then((text) => {
                                 if (openLoaded(text, s.name)) cue('abrir archivo');
                               });
@@ -3177,13 +3286,13 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
                   <MenubarItem
                     onSelect={toggleSimulation}
                     className={cn(
-                      running
+                      runActive
                         ? 'text-red-600 focus:text-red-700 dark:text-red-400 dark:focus:text-red-300'
                         : 'text-green-600 focus:text-green-700 dark:text-green-400 dark:focus:text-green-300'
                     )}
                   >
-                    {running ? <SquareIcon /> : <PlayIcon />}
-                    {running ? 'Detener simulación' : 'Simular'}
+                    {runActive ? <SquareIcon /> : <PlayIcon />}
+                    {runActive ? 'Detener simulación' : 'Simular documento'}
                     <span className="ml-auto pl-4 font-mono text-[11px] text-muted-foreground">espacio</span>
                   </MenubarItem>
                 </MenubarGroup>
@@ -3199,13 +3308,11 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
               const file = e.target.files?.[0];
               if (!file) return;
               void (async () => {
-                if (!canTransferTabs('abrir otro documento')) return;
                 const { text, name } = await loadFile(file);
                 if (!isValidOpenText(text)) {
                   flash('no se cargó: el archivo no parece un esquema CADe_SIMU', 'error');
                   return;
                 }
-                if (!canTransferTabs('abrir otro documento')) return;
                 if (!openLoaded(text, name)) return;
                 cue('abrir archivo');
               })();
@@ -3219,6 +3326,23 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
             onSelect={selectTab}
             onClose={requestClose}
           />
+
+          {/* Marca de la corrida: dice A QUÉ documento pertenece, porque la
+              pestaña que simula puede no ser la que se está mirando. Las
+              palabras acompañan al punto: nunca se informa sólo con color. */}
+          {runActive && (
+            <span
+              role="status"
+              data-run-document={runOwnerId ?? undefined}
+              aria-label={`Simulación en curso en «${runName}»`}
+              title={`Simulación en curso en «${runName}»`}
+              className="flex h-[18px] max-w-[190px] shrink-0 items-center gap-1 rounded-[min(var(--radius-sm),4px)] border border-border bg-muted/70 px-1.5 font-mono text-[10.5px] whitespace-nowrap text-muted-foreground"
+            >
+              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-wire" />
+              <span className="shrink-0">{run?.running ? 'simulando' : 'iniciando'}</span>
+              <span className="truncate text-foreground">{runName}</span>
+            </span>
+          )}
 
           {documentMode === 'mixo' && (
             <Badge variant="secondary" className="h-4 shrink-0 px-1.5 text-[10px]">
@@ -3264,29 +3388,35 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
                 variant="ghost"
                 size={floatingChrome ? 'sm' : 'icon-sm'}
                 className={cn(
-                  running
+                  runActive
                     ? 'bg-red-500/15 text-red-700 hover:bg-red-500/25 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300'
                     : 'bg-green-500/15 text-green-700 hover:bg-green-500/25 hover:text-green-800 dark:text-green-400 dark:hover:text-green-300'
                 )}
-                aria-pressed={running}
-                aria-label={running ? 'Detener simulación' : 'Simular'}
+                aria-pressed={runActive}
+                aria-label={runActive ? 'Detener simulación' : 'Simular'}
                 onClick={toggleSimulation}
               >
                 {/* En clásico el chrome imita CADe: el control es sólo el icono y el
-                    rótulo lo da el tooltip + aria-label. En moderno lleva texto. */}
+                    rótulo lo da el tooltip + aria-label. En moderno lleva texto.
+                    Refleja LA CORRIDA, no la pestaña: con A simulando y B a la
+                    vista, este único control detiene a A. */}
                 {floatingChrome ? (
                   <>
-                    {running ? <SquareIcon data-icon="inline-start" /> : <PlayIcon data-icon="inline-start" />}
-                    {running ? 'Detener' : 'Simular'}
+                    {runActive ? <SquareIcon data-icon="inline-start" /> : <PlayIcon data-icon="inline-start" />}
+                    {runActive ? 'Detener' : 'Simular'}
                   </>
-                ) : running ? (
+                ) : runActive ? (
                   <SquareIcon />
                 ) : (
                   <PlayIcon />
                 )}
               </Button>
             </TooltipTrigger>
-            <TooltipContent>{running ? 'Detener la simulación (espacio)' : 'Simular con la alimentación indicada (espacio)'}</TooltipContent>
+            <TooltipContent>
+              {runActive
+                ? `Detener la simulación de «${runName}» (espacio)`
+                : 'Simular el documento seleccionado con la alimentación indicada (espacio)'}
+            </TooltipContent>
           </Tooltip>
 
           {/* S9: mute maestro de todo el sonido, pegado al botón Simular. */}
@@ -3421,7 +3551,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
                   simulating={running}
                   cornerRadius={floatingChrome ? WIRE_CORNER_RADIUS : 0}
                   phaseByWire={phaseByWire}
-                  highlight={highlight}
+                  highlight={focusMark ?? faultMark}
                   locate={locate}
                   onZoom={setZoom}
                   onInsertVertex={onInsertVertex}
@@ -3556,7 +3686,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
             readOnly={running}
             onAddJunction={(x, y) => setState(addJunction(state, x, y, JUNCTION_TEMPLATE ?? undefined))}
             onRemoveJunction={(id) => setState((s) => (s ? removeJunction(s, id) : s))}
-            onFocusFinding={(f) => setHighlight({ ids: f.ids, at: f.at ?? null })}
+            onFocusFinding={(f) => setFocusMark({ ids: f.ids, at: f.at ?? null })}
             collapsibleSections={floatingChrome}
             view={sheetView}
             componentShortcut={shortcutTarget?.keys ?? null}
@@ -3588,18 +3718,25 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
           <DialogHeader>
             <DialogTitle>Error</DialogTitle>
             <DialogDescription id="fault-description">
-              {faultDialog?.kind === 'earth'
+              {faultDialog?.fault.kind === 'earth'
                 ? 'Se ha producido una derivación a tierra'
                 : 'Se ha producido un cortocircuito'}
             </DialogDescription>
           </DialogHeader>
-          {faultDialog?.shortNode ? (
-            <p className="text-xs text-muted-foreground">
-              Cruce de conductores en la hoja {faultDialog.shortNode.sheet + 1}
+          {/* La corrida puede ser de otra pestaña: el corte se atribuye a su
+              dueño en vez de aparentar que es del documento visible. */}
+          {faultDialog?.source !== null && faultDialog !== null && (
+            <p className="text-xs text-foreground">
+              en «{faultDialog.source}», que sigue abierto en otra pestaña
             </p>
-          ) : faultDialog && faultDialog.recordIds.length > 0 ? (
+          )}
+          {faultDialog?.fault.shortNode ? (
             <p className="text-xs text-muted-foreground">
-              Registros implicados: {faultDialog.recordIds.join(', ')}
+              Cruce de conductores en la hoja {faultDialog.fault.shortNode.sheet + 1}
+            </p>
+          ) : faultDialog && faultDialog.fault.recordIds.length > 0 ? (
+            <p className="text-xs text-muted-foreground">
+              Registros implicados: {faultDialog.fault.recordIds.join(', ')}
             </p>
           ) : null}
           <DialogFooter>

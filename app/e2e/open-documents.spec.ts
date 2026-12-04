@@ -257,26 +257,88 @@ test('cancelar el selector o soltar un archivo inválido no toca las pestañas',
   await expect(footer(page).getByText(MUESTRA)).toBeVisible();
 });
 
-test('una corrida activa bloquea el cambio de pestaña hasta detenerla', async ({ page }) => {
+test('simular A y mirar B: la corrida sigue con su dueño y B no se simula', async ({ page }) => {
   await page.goto('/');
   await abrirArchivo(page, CEJ);
   await expect(footer(page).getByText('inversion-giro-cej.cade')).toBeVisible();
+  await abrirArchivo(page, MOTOR);
+  await expect(footer(page).getByText('marcha_motor.cad')).toBeVisible();
+
+  // Simular arranca SÓLO el documento seleccionado.
+  await page.keyboard.press('Space');
+  const detener = page.getByRole('button', { name: 'Detener simulación' });
+  await expect(detener).toHaveAttribute('aria-pressed', 'true');
+  const marca = page.locator('[data-run-document]');
+  await expect(marca).toContainText('marcha_motor.cad');
+
+  // Mirar otra pestaña no está bloqueado y no detiene la corrida: la marca sigue
+  // diciendo de qué documento es, y el único Stop sigue disponible.
+  await pestana(page, /inversion-giro-cej\.cade/).click();
+  await expect(pestana(page, /inversion-giro-cej\.cade/)).toHaveAttribute('aria-selected', 'true');
+  await expect(footer(page).getByText('2 hojas')).toBeVisible();
+  await expect(page.locator('[data-run-document]')).toContainText('marcha_motor.cad');
+  await expect(detener).toHaveAttribute('aria-pressed', 'true');
+
+  // B no hereda el paso de A: su pie no muestra simulación aunque A siga viva.
+  await expect(footer(page).getByText(/simulación estable/)).toHaveCount(0);
+  await page.getByTitle('Hoja 2').click();
+  await expect(page.getByTitle('Hoja 2')).toHaveAttribute('aria-current', 'true');
+  await expect(footer(page).getByText(/simulación estable/)).toHaveCount(0);
+
+  // Abrir otro documento tampoco mueve la corrida: se agrega una pestaña y el
+  // dueño sigue siendo el mismo documento.
+  await nuevo(page);
+  await expect(footer(page).getByText('sin título.cad')).toBeVisible();
+  await expect(page.getByRole('tab')).toHaveCount(4);
+  await expect(page.locator('[data-run-document]')).toContainText('marcha_motor.cad');
+  await expect(detener).toHaveAttribute('aria-pressed', 'true');
+  await expect(footer(page).getByText(/simulación estable/)).toHaveCount(0);
+
+  // El único Stop actúa sobre la corrida, no sobre la pestaña visible.
+  await detener.click();
+  await expect(page.getByRole('button', { name: 'Simular' })).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('[data-run-document]')).toHaveCount(0);
+  await expect(pestana(page, /^sin título\.cad/)).toHaveAttribute('aria-selected', 'true');
+
+  // El dueño detenido tampoco conserva paso al volver a mirarlo.
+  await pestana(page, /marcha_motor\.cad/).click();
+  await expect(footer(page).getByText('marcha_motor.cad')).toBeVisible();
+  await expect(footer(page).getByText(/simulación estable/)).toHaveCount(0);
+  await expect(footer(page).locator('span.bg-warn')).toHaveCount(0);
+
+  // Cerrar las pestañas abiertas durante la corrida no toca el archivo original.
+  await page.getByRole('button', { name: 'Cerrar sin título.cad' }).click();
+  await expect(page.getByRole('tab')).toHaveCount(3);
+});
+
+test('el documento en simulación no se cierra hasta detenerla', async ({ page }) => {
+  await page.goto('/');
+  await abrirArchivo(page, MOTOR);
+  await expect(footer(page).getByText('marcha_motor.cad')).toBeVisible();
 
   await page.keyboard.press('Space');
   const detener = page.getByRole('button', { name: 'Detener simulación' });
   await expect(detener).toHaveAttribute('aria-pressed', 'true');
 
-  await pestana(page, new RegExp(MUESTRA)).click();
-  const aviso = page.getByText('no se puede cambiar de documento: terminá o detené la simulación primero');
+  await page.getByRole('button', { name: 'Cerrar marcha_motor.cad' }).click();
+  const aviso = page.getByText('no se puede cerrar el documento en simulación: detené la simulación primero');
   await expect(aviso).toBeVisible();
-  await expect(pestana(page, /inversion-giro-cej\.cade/)).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab')).toHaveCount(2);
+  await expect(footer(page).getByText('marcha_motor.cad')).toBeVisible();
+  // El aviso es flotante y tapa la barra: con el puntero fuera se retira solo.
   await page.mouse.move(8, 700);
   await expect(aviso).toBeHidden({ timeout: 10000 });
 
+  // Cerrar otra pestaña no está bloqueado: el cierre es de la corrida.
+  await page.getByRole('button', { name: `Cerrar ${MUESTRA}` }).click();
+  await expect(page.getByRole('tab')).toHaveCount(1);
+  await expect(detener).toHaveAttribute('aria-pressed', 'true');
+
+  // Con la corrida detenida, el cierre sigue su camino de siempre.
   await detener.click();
   await expect(page.getByRole('button', { name: 'Simular' })).toHaveAttribute('aria-pressed', 'false');
-  await pestana(page, new RegExp(MUESTRA)).click();
-  await expect(pestana(page, new RegExp(MUESTRA))).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Cerrar marcha_motor.cad' }).click();
+  await expect(page.getByRole('tab', { name: /^sin título\.cad/ })).toHaveCount(1);
 });
 
 test('cerrar un documento sucio pide decisión: «Cancelar» lo deja abierto y sucio', async ({ page }) => {

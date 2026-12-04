@@ -8,13 +8,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { humLevel, type HumInput } from '../src/ui/motor-hum.ts';
+import {
+  BACKGROUND_FILTER_HZ,
+  FILTER_HZ,
+  humFilterHz,
+  humLevel,
+  type HumInput,
+} from '../src/ui/motor-hum.ts';
 
 /** Un frame que sí suena: un motor energizado, simulación andando y sonido prendido. */
 function frame(patch: Partial<HumInput> = {}): HumInput {
   return {
     motoresEnergizados: 1,
     simulando: true,
+    fondo: false,
     oculta: false,
     ajustes: { silenciado: false, sonidoMotor: true },
     ...patch,
@@ -61,6 +68,7 @@ test('la función no muta su entrada', () => {
   const entrada: HumInput = {
     motoresEnergizados: 4,
     simulando: true,
+    fondo: false,
     oculta: false,
     ajustes: { silenciado: false, sonidoMotor: true },
   };
@@ -68,8 +76,60 @@ test('la función no muta su entrada', () => {
 
   humLevel(entrada);
   humLevel({ ...entrada, oculta: true });
+  humLevel({ ...entrada, fondo: true });
   humLevel({ ...entrada, ajustes: { silenciado: true, sonidoMotor: false } });
 
   assert.deepEqual(entrada, copia);
   assert.deepEqual(entrada.ajustes, { silenciado: false, sonidoMotor: true });
+});
+
+/**
+ * El dueño de la corrida en otra pestaña: el zumbido no se calla, pasa a
+ * segundo plano. Son tres cosas a la vez —sigue sonando, suena más bajo y
+ * suena más opaco—, así que cada una tiene su test.
+ */
+test('el primer plano no cambia: mismos niveles y mismo corte que antes', () => {
+  assert.equal(humLevel(frame({ motoresEnergizados: 0 })), 0);
+  assert.equal(humLevel(frame({ motoresEnergizados: 1, fondo: false })), 0.5);
+  assert.equal(humLevel(frame({ motoresEnergizados: 2, fondo: false })), 0.8);
+  assert.equal(humLevel(frame({ motoresEnergizados: 3, fondo: false })), 1);
+  assert.equal(humFilterHz(false), FILTER_HZ);
+  assert.equal(FILTER_HZ, 1200, 'el pasabajos de primer plano es el que ya estaba');
+});
+
+test('el frame de fondo suena, pero por debajo del primer plano', () => {
+  for (const motores of [1, 2, 3, 6]) {
+    const frente = humLevel(frame({ motoresEnergizados: motores, fondo: false }));
+    const fondo = humLevel(frame({ motoresEnergizados: motores, fondo: true }));
+
+    assert.ok(fondo > 0, `${motores} motores de fondo tienen que sonar: ${fondo}`);
+    assert.ok(
+      fondo <= frente / 2,
+      `${motores} motores de fondo tienen que oírse bastante más bajo: ${fondo} contra ${frente}`,
+    );
+  }
+  // El techo de motores sigue mandando en el fondo: no crece sin límite.
+  assert.equal(
+    humLevel(frame({ motoresEnergizados: 6, fondo: true })),
+    humLevel(frame({ motoresEnergizados: 3, fondo: true })),
+  );
+});
+
+test('el frame de fondo está apagado: el filtro baja el corte, no lo cierra', () => {
+  assert.equal(humFilterHz(true), BACKGROUND_FILTER_HZ);
+  assert.ok(
+    BACKGROUND_FILTER_HZ <= FILTER_HZ / 2,
+    `el corte de fondo tiene que leerse detrás: ${BACKGROUND_FILTER_HZ} contra ${FILTER_HZ}`,
+  );
+  assert.ok(BACKGROUND_FILTER_HZ >= FILTER_HZ / 8, 'y no tan bajo como para no oírse');
+});
+
+test('los cortes callan también el zumbido de fondo', () => {
+  const fondo = { fondo: true } as const;
+  assert.equal(humLevel(frame({ motoresEnergizados: 0, ...fondo })), 0);
+  assert.equal(humLevel(frame({ simulando: false, ...fondo })), 0);
+  assert.equal(humLevel(frame({ ajustes: { silenciado: true, sonidoMotor: true }, ...fondo })), 0);
+  assert.equal(humLevel(frame({ ajustes: { silenciado: false, sonidoMotor: false }, ...fondo })), 0);
+  assert.equal(humLevel(frame({ oculta: true, ...fondo })), 0);
+  assert.equal(humLevel(frame({ motoresEnergizados: 6, oculta: true, ...fondo })), 0);
 });
