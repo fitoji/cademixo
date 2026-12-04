@@ -244,6 +244,10 @@ El inspector pliega únicamente los grupos secundarios -vértice, bornes, avisos
 Lo que describe al componente o a la selección se lee sin abrir nada: es el
 motivo por el que el inspector está abierto.
 
+### Clara
+
+Clara toma de Lovable la interfaz compacta en sans serif del sistema, el papel cálido y los radios de 6/8/10 px. Las pestañas de archivos ocupan una sola fila desplazable: la activa combina fondo rojo y subrayado, con cierre independiente. Las páginas conocidas se destacan dentro del lienzo con fondo de papel y contorno neutro que siguen sus dimensiones reales; si el archivo no define medidas legibles, el lienzo no inventa un tamaño. El marco decorativo no cambia el archivo, la tinta ni la geometría eléctrica.
+
 ## Contraste
 
 `app/test/contraste.test.ts` resuelve los tokens de `index.css` para los cuatro

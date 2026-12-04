@@ -1068,7 +1068,8 @@ export function Canvas(props: Props): JSX.Element {
   return (
     <div
       data-canvas-chrome={radialDock ? 'neon' : undefined}
-      className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
+      data-sheet-sized={titleLayout !== null ? '' : undefined}
+      className="schematic-workspace relative min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
     >
       <svg
         ref={(node) => {
@@ -1098,6 +1099,17 @@ export function Canvas(props: Props): JSX.Element {
         </defs>
 
         <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
+          {titleLayout !== null && (
+            <rect
+              className="schematic-paper"
+              width={titleLayout.page.width}
+              height={titleLayout.page.height}
+              display="none"
+              vectorEffect="non-scaling-stroke"
+              pointerEvents="none"
+              aria-hidden="true"
+            />
+          )}
           <SceneLayer
             showGrid={showGrid}
             showTitleBlock={showTitleBlock}

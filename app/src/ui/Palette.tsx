@@ -172,7 +172,7 @@ export function Palette({
               })
             )}
           </div>
-          <div className="flex shrink-0 items-center gap-1 border-l border-border pl-2">
+          <div className="sheet-navigation flex shrink-0 items-center gap-1 border-l border-border pl-2">
             {sheets.map((sheet, i) => (
               <Button
                 key={sheet.index}
@@ -326,7 +326,7 @@ export function Palette({
         )}
       </ScrollArea>
 
-      <div className="shrink-0 border-t border-border p-1.5">
+      <div className="sheet-navigation shrink-0 border-t border-border p-1.5">
         <div
           data-palette-group=""
           className="px-1.5 pt-1 pb-1 text-[10px] tracking-[0.5px] text-muted-foreground uppercase"

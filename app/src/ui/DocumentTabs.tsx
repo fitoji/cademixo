@@ -60,7 +60,7 @@ export function DocumentTabs({ documents, activeId, onSelect, onClose }: Documen
       role="tablist"
       aria-label="Documentos abiertos"
       onKeyDown={onKeyDown}
-      className="flex h-[28px] min-w-0 flex-1 items-center gap-1 overflow-x-auto rounded-[min(var(--radius-sm),4px)] border border-border/70 bg-background/40 px-1"
+      className="document-tabs flex h-[28px] min-w-0 flex-1 items-center gap-1 overflow-x-auto rounded-[min(var(--radius-sm),4px)] border border-border/70 bg-background/40 px-1"
     >
       {documents.map((doc) => {
         const active = doc.id === activeId;
@@ -69,7 +69,7 @@ export function DocumentTabs({ documents, activeId, onSelect, onClose }: Documen
           <div
             key={doc.id}
             className={cn(
-              'flex h-[24px] max-w-[220px] min-w-0 shrink-0 items-center rounded-[min(var(--radius-sm),4px)] border',
+              'document-tab flex h-[24px] max-w-[220px] min-w-0 shrink-0 items-center rounded-[min(var(--radius-sm),4px)] border',
               active ? 'border-border bg-card' : 'border-transparent bg-transparent',
             )}
           >
@@ -88,15 +88,15 @@ export function DocumentTabs({ documents, activeId, onSelect, onClose }: Documen
                 active ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
               )}
             >
-              <span className="truncate font-mono text-[11px]">{doc.name}</span>
+              <span className="document-tab-name truncate font-mono text-[11px]">{doc.name}</span>
               {doc.mode === 'mixo' && (
-                <span title="Proyecto cadeMixo" className="shrink-0 font-mono text-[9px] text-muted-foreground">
+                <span title="Proyecto cadeMixo" className="document-tab-kind shrink-0 font-mono text-[9px] text-muted-foreground">
                   mixo
                 </span>
               )}
               {dirty && (
                 <span className="flex shrink-0 items-center gap-1" title="Cambios sin guardar">
-                  <span aria-hidden="true" className="text-[11px] text-warn">
+                  <span aria-hidden="true" className="document-tab-dirty text-[11px] text-warn">
                     ●
                   </span>
                   <span className="sr-only">sin guardar</span>
@@ -108,7 +108,7 @@ export function DocumentTabs({ documents, activeId, onSelect, onClose }: Documen
               aria-label={`Cerrar ${doc.name}`}
               title={`Cerrar ${doc.name}`}
               onClick={() => onClose(doc.id)}
-              className="mr-1 grid size-4 shrink-0 place-items-center rounded-[min(var(--radius-sm),4px)] text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="document-tab-close mr-1 grid size-4 shrink-0 place-items-center rounded-[min(var(--radius-sm),4px)] text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
             >
               <XIcon className="size-3" aria-hidden="true" />
             </button>
