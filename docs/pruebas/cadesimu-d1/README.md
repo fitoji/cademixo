@@ -51,11 +51,13 @@ El montaje de referencia es:
 | Caso / variante | Modo y documento inicial | Bobina / contacto / piloto en OFF → ON → OFF | Documentos en Run / tras Stop | Evidencia y observaciones |
 | --- | --- | --- | --- | --- |
 | Control: igual | `Simular todos`, D0 activo | OK con `F0` y `Q1` cerrados: `S_TEST` ON energiza la bobina y enciende `H_TEST`; al abrir `S_TEST` queda enclavado por el contacto en paralelo | D0 en Run; Stop vuelve a edición | Frames `D0-01`…`D0-04`; el enclavamiento es una desviación del montaje |
-| Control: renombrado | — | No ejecutado | — | — |
-| D1: B local | — | No ejecutado | — | — |
-| D1: A activo | — | No ejecutado | — | — |
+| Control: renombrado | `Simular Documento`, D0-renombrado activo | ON enciende bobina y piloto; al abrir `S_TEST` **se apaga** (no enclava) | D0-ren en Run; Stop vuelve a edición | `010C-ren-01/02/03`; discrimina contra el igual (2026-12-09) |
+| D1: B local | `Simular Documento`, D1-B-control-local activo | Pulsación **sostenida** de `S1` (pulsador 8000): bobina local `-K_TEST` energizada, su contacto cierra y enciende `H_TEST`; queda enclavado | Doc en Run; Stop vuelve a edición | `010C-Blocal-01/02` (2026-12-09) |
+| D1: A activo | `Simular Documento`, A activo con A+B abiertos | A OFF→ON: bobina `-K_TEST` energizada y `H3` verde. B queda en **Edición** (el clic selecciona, no acciona) y su `H_TEST` sigue apagado | Sólo A en Run; un Stop devuelve ambos a edición | `010C-AB-activo-*` (2026-12-09) |
 | D1: todos | `Simular todos`, D0 activo | `S_TEST` conmutó en D0 **y en D1-A a la vez**; el `H_TEST` de B **no** se encendió | Los tres en Run; Stop deja los tres en edición | En B solo quedó activo `Q1` (reporte del usuario); ver abajo |
-| D1: todos, renombrado | — | No ejecutado | — | — |
+| Directa (2026-12-09) | `Simular todos`, A + B-directa | `S_TEST` de B sigue el clic de A (cierra y abre); `Q1` de B no sigue la apertura de A | Ambos en Run; Stop vuelve a edición | `010C-directa-*`; fixture derivado documentado en §Acciones directas |
+| D1: todos (2026-12-09) | `Simular todos`, A + B alimentados | Con A en OFF, B apagado. Con A en ON, el contacto `-K_TEST` de B **cierra** y enciende su piloto | Ambos en Run; un Stop devuelve ambos a edición | `010C-AB-todos-*`, `010C-AB-todos2-*`; **acople eléctrico confirmado**; ver §Gate D1 2026-12-09 |
+| D1: todos, renombrado | `Simular todos`, A + B-renombrado | Con A en ON el contacto `-K_OTRO` de B queda abierto, su bobina `-K_X` apagada y `H_TEST` apagado | Ambos en Run; Stop vuelve a edición | `010C-AB-ren-todos-*` (2026-12-09); control negativo del acople |
 
 ## Ejecución del 2026-12-02
 
@@ -140,3 +142,101 @@ bobina→contacto→piloto dentro de un mismo documento.
 Caveat: en la captura, la ventana de A quedó recortada justo debajo del selector,
 así que la bobina de A no se ve en el frame; la conclusión eléctrica se apoya en
 el reporte del usuario sobre B y en el control D0.
+
+## Gate D1 — ejecución del 2026-12-09 (Windows, CADe_SIMU V4)
+
+Entorno: `CADe_SIMU.exe` **1.0.0.1** (2020-09-20, 46 833 717 bytes), Windows, ventana maximizada
+1366×768. Todo se corrió sobre copias `d1run-*.cad` en `app/test/fixtures/` (se borran al terminar);
+sus SHA-256 coinciden con la tabla de arriba (verificado: `D8C89A7E087421B4`, `3A8352E9BF7A4E6F`,
+`6DA8A0AB30E0F842`, `674701D798EC9D08`, `5C4265EDCD0B7F48`, `56F00B9357119382`).
+
+Método: capturas por `PrintWindow` sobre la ventana de CADe (valen aunque otra ventana esté al frente)
+y verificación por histogramas de píxeles en bobina y piloto, no sólo por inspección visual.
+Cómo se opera y captura CADe (foco por PID, `Ctrl+F6`, tipos de símbolo, generación de fixtures):
+[notas-operativas.md](notas-operativas.md). Semántica
+observada: bobina energizada = borde rojo + relleno gris; desenergizada = borde gris + relleno blanco.
+Piloto `H_TEST`/`H3` encendido = relleno verde; apagado = blanco.
+
+### Controles locales
+
+| Caso | Secuencia | Resultado |
+| --- | --- | --- |
+| `D0-control.cad` (igual) | OFF → ON → OFF-post | OFF: bobina y piloto apagados. ON: bobina energizada y piloto verde. OFF-post: **sigue encendido → enclava** |
+| `D0-control-renombrado.cad` | OFF → ON → OFF-post | ON enciende bobina y piloto igual que el original; OFF-post **se apaga → no enclava** |
+| `D1-B-control-local.cad` | OFF → pulsación sostenida de `S1` | Bobina local `-K_TEST` energizada, su contacto cierra y enciende `H_TEST`; queda enclavado |
+
+`S1` es tipo `8000` (pulsador momentáneo): un clic rápido no alcanza, hace falta mantener el botón
+~900 ms. `S_TEST` es tipo `8008` (mantenido). En el renombrado el piloto enciende mientras `S_TEST`
+está cerrado porque la lámpara cuelga del mismo nodo en paralelo que el selector; lo que discrimina es
+el enclave, no el encendido momentáneo.
+
+### A/B aislados
+
+Sólo `D1-A.cad` y `D1-B.cad` abiertos (o `D1-B-renombrado.cad` en lugar de B). Se cerraron los demás
+documentos antes de correr.
+
+**Modo activo** (`Simular Documento`, A activo): A OFF → ON con bobina `-K_TEST` energizada y `H3` verde.
+B queda en **Edición** (un clic sobre `F0` la selecciona con recuadro en vez de accionarla) y su
+`H_TEST` sigue apagado. Un único **Stop** devuelve ambos a edición. A sigue en ON tras ir a B y volver.
+
+**Modo todos** (`Simular todos los documentos`), con A y B alimentados (`F0`+`Q1` cerrados):
+
+| Momento | A: bobina `-K_TEST` | B: contacto `-K_TEST` | B: piloto `H_TEST` |
+| --- | --- | --- | --- |
+| A en OFF (línea base) | apagada | abierto | apagado |
+| A en ON | energizada | **cerrado y con corriente** | **encendido** |
+
+La corrida completa se repitió dos veces con el mismo resultado.
+
+**Control negativo** (B reemplazado por `D1-B-renombrado.cad`, contacto `-K_OTRO`): con A en ON, el
+contacto `-K_OTRO` queda abierto, la bobina local `-K_X` apagada y `H_TEST` apagado.
+
+### Acciones directas
+
+No existía un par con el mismo rótulo de mando en ambos archivos, así que se generó uno:
+
+- **`010C-directa-B.cad`** = copia byte a byte de `D1-B.cad` con un único cambio:
+  `*3*8000#S1##13#14` → `*3*8008#S_TEST##13#14` (5158 → 5162 bytes).
+  SHA-256 (16): `ABE38146FA4A71F8`. Regenerable con ese reemplazo; no se versiona.
+
+Par corrido: `D1-A.cad` + `010C-directa-B.cad`, modo todos, ambos con `F0` y `Q1` cerrados.
+
+| Acción en A | Efecto en B |
+| --- | --- |
+| Clic en `S_TEST` (cierra) | El `S_TEST` de B **se cerró** sin tocarlo (13-14 en rojo) |
+| Segundo clic en `S_TEST` (abre) | El `S_TEST` de B **se abrió** |
+| Abrir `Q1` (dos veces) | El `Q1` de B **siguió cerrado** |
+
+Lectura: la acción manual se propaga **por rótulo literal para los interruptores de 2 bornes**
+(`8008`), en ambos sentidos. Para el breaker trifásico (`6009`, 6 bornes con auxiliar `8018`) **no**
+se propagó en ninguna de las cuatro observaciones.
+
+Esto **no reproduce** el acople de `Q1` reportado el 2026-12-02 (ver arriba), que se apoyaba en reporte
+directo del usuario y no en medición por píxeles. Con la evidencia actual, `Q1` se trata como un
+estado por instancia; queda como punto a revisar si el producto necesita acoplar breakers.
+
+### Lectura
+
+1. En `Simular todos los documentos` CADe **sí acopla eléctricamente por designador literal** entre
+   archivos: la bobina `-K_TEST` de A cierra el contacto `-K_TEST` de B y enciende su piloto. El renombre
+   del contacto (`-K_OTRO`) corta el acople. Es lo contrario de lo concluido el 2026-12-02, donde la
+   corrida tenía `F0` abierto en D0 y la bobina de A nunca se energizó.
+2. Las **acciones manuales** se propagan para los interruptores de 2 bornes (`S_TEST`, `8008`) en
+   ambos sentidos, pero no para el breaker trifásico `Q1` (`6009`). La observación previa de «clic
+   compartido» queda confirmada para el selector y acotada para el breaker.
+
+### Consecuencia para 010-D
+
+El plan esperaba que «todos» corriera cada documento por separado y que el estado eléctrico **no** se
+acoplara. La evidencia dice que el acople existe y depende del rótulo literal. Implementar 010-D como
+coordinador de sesiones independientes reproduciría un comportamiento distinto del de CADe. **010-D
+queda detenido** hasta revisar la política de compatibilidad.
+
+### Evidencia
+
+`evidencia/010C-*.png`: `d0-01/02/03` (control igual), `ren-01/02/03` (renombrado), `Blocal-01/02`,
+`AB-activo-*`, `AB-todos-*`, `AB-todos2-*`, `AB-ren-todos-*`, `directa-A-*`, `directa-B-*`,
+`directa-Q1-*`.
+Los frames descartados (etiquetas invertidas, captura con el foco en el navegador, corridas superadas)
+quedaron en `evidencia/descartados/`.
+

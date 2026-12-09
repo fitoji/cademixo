@@ -4,7 +4,7 @@
 
 | Status | Priority | Effort / risk | Depends on | Planned against |
 |---|---|---|---|---|
-| IN PROGRESS — Cuts 1–2 implemented locally; Cut 3 pending; Cut 4 blocked on D1 | P1 | L / high (document ownership, save integrity, async simulation) | 008/009 engine/session; preserve delivered 011 panels | Closure checked against `bfc1c42`; original plan against `a163641` |
+| IN PROGRESS — Cuts 1–2 implemented locally; Cut 3 pending; Cut 4 blocked (D1 executed 2026-12-09, policy under revision) | P1 | L / high (document ownership, save integrity, async simulation) | 008/009 engine/session; preserve delivered 011 panels | Closure checked against `bfc1c42`; original plan against `a163641` |
 
 ## Closure handoff
 
@@ -14,7 +14,7 @@ Start the remaining **active-document simulation** work now. Run the **Windows D
 |---|---|---|
 | 010-A — Verify the editor release (Cuts 1–2) | Executor: use `bfc1c42` or its verified successor. Run the existing focused unit/browser gates, then manually open CEJ (two sheets) and a second CAD. Switch tabs with unsaved edits; verify keyboard navigation, independent sheet/view restoration, cancel and dirty close, and save a copy while CEJ's second sheet is selected. | Reopened copy contains both sheets; navigation alone does not write or dirty either file; save/close affects only its owner. Record SHA, browser, viewport, fixtures, and results. Opening multiple CADs alone is not the gate. |
 | 010-B — Finish Cut 3 | Executor: add owner-keyed runtime and engine/network factory, then wire the existing Play/Stop and Plan 011 consumers. Keep one active run for now. | Start A, view B, and confirm A keeps running without affecting B. Stop from B. Hold and release both successful and failed replies from A after Stop/restart; neither may update B or stop a newer run. Changing sheets must not reload the same circuit. |
-| 010-C — Close D1 on Windows | Windows operator + evidence reviewer: follow the matrix below while 010-B proceeds. | Add named captures/results to the D1 evidence index. Record a pass only when the positive, negative, isolated A/B and direct-action cases all discriminate as intended. |
+| 010-C — Close D1 on Windows | **Executed 2026-12-09** (CADe_SIMU 1.0.0.1, Windows). All three runs discriminate; results, hashes and named captures are in the D1 evidence index. Outcome: Cut 4 stays blocked — see §D1 gate result. | Named captures for every state, including the clean negative control and the dedicated direct-action pair. |
 | 010-D — Deliver Cut 4 | Executor, **after 010-B and 010-C pass**: first implement the all-or-none coordinator with independent sessions; then deliver the explicit mode and the verified operator-action behavior. Keep the incomplete mode unavailable to users between units. | From the real App, switch between two running documents, inspect their independent results, verify the confirmed shared action, then stop both once. Named startup or runtime failure leaves no invisible partial run. |
 
 **Why Cut 3 is still open:** tabs, sheet navigation, and save ownership are present in `bfc1c42`, but `App.tsx` still creates one `SimulationSession` over one `networkRef` and blocks document transfers during a run. Being able to start simulation in the selected tab is not the same as a run owned by that document while viewing another. Preserve unrelated Plan 012 changes in the working tree; verify against a clean agreed target, not a mixed checkout.
@@ -34,7 +34,7 @@ If the observations contradict the current decision table or a control cannot di
 ### Close and sign off
 
 - For 010-B use deterministic deferred-executor tests first, then the focused App and pinned Rust gates under Cut 3. Preserve TypeScript as the default. Keep the engine v1 protocol, solver, and file formats unchanged.
-- For 010-D test immutable Run membership, one Stop, per-document faults, no output sharing, and no operator propagation in active-only mode or for empty/different tags or incompatible control kinds. A document opened later joins only after explicit Stop and restart.
+- For 010-D test immutable Run membership, one Stop, per-document faults, the agreed coupling scope, and no operator propagation in active-only mode or for empty/different tags or incompatible control kinds. The proven scope from D1: `8008`/`8000` switches share position across documents; `6009` breakers do not; same-named coils/contacts are electrically linked inside one CADe run. A document opened later joins only after explicit Stop and restart.
 - Record exact commands, counts and any baseline-only failures. Run `pnpm test`, `pnpm test:e2e`, `pnpm build`, and `git diff --check` as specified below. If Chrome or the pinned Rust binary is unavailable, state which gate did not run; do not mark it green.
 - Once implementation, evidence and final gates are complete, update this plan and the index to DONE. Until then, report which work units are verified. No commit, push, or PR without explicit authorization; keep the existing content-bound review rules.
 
@@ -57,7 +57,7 @@ If the observations contradict the current decision table or a control cannot di
 |---|---|---|
 | [Simulation report](../docs/reportes/informe-simulacion-multiple-cadesimu.md), §§ 1–4 | CADe_SIMU V4 on Windows offers active-document (default) and all-open-document modes. The observed Run display changed for one vs both drawings, with one Play/Stop control and no per-sheet mode. CEJ has two sheet-title records and hand-entered numbering. The GUI is not evidence of an internal clock. | Implement tabs and local sheet navigation now. Keep active-document simulation as default. |
 | H1/H2 | Repeated names in CEJ and general literal designator evidence do **not** prove cross-sheet propagation in the controlled H1 setup. Coincident drawing coordinates do not establish cross-sheet wires; controlled H2 is unexecuted. The local protocol appendix is a prescription, not an observation. | Preserve existing document-level apparatus grouping and sheet-local coordinates. Any electrical change needs separate scope and controlled H1/H2. |
-| [D1 fixtures and evidence index](../docs/pruebas/cadesimu-d1/README.md) | Multi-document `S_TEST` and `Q1` actions were observed/reported. The early run had open `F0`; D0 later lit `H_TEST` with `F0` and `Q1` closed, but stayed lit through OFF because it latches. In the later D1 run D0 was accidentally open, A's coil was cropped, and B's `H_TEST` stayed off. B-local positive, renamed controls, active-only D1, and clean A/B captures are not recorded as executed. | Directional evidence for sharing an **operator action**, not for sharing solver state. Do not claim clean D1 parity. Cut 4 is blocked. |
+| [D1 fixtures and evidence index](../docs/pruebas/cadesimu-d1/README.md) | **Executed 2026-12-09 on CADe_SIMU 1.0.0.1** with pixel verification. Local controls: D0 latches, renamed does not; B's local coil→contact→pilot latches. Active-only runs A and leaves B editable. All mode: A's `-K_TEST` coil closes B's `-K_TEST` contact and lights B's pilot (repeated twice); the renamed `-K_OTRO` contact stays open. Direct actions: `S_TEST` (`8008`) follows the remote action both ways; `Q1` (`6009`) does not. | **Operator actions and solver state are both shared by literal designator** for coils/contacts and 2-terminal switches; multi-pole breakers stay per-instance. This contradicts the Cut 4 premise of independent, non-communicating sessions. Cut 4 is blocked pending a policy revision. |
 | [Sheet-size report](../docs/reportes/informe-tamano-hoja-cadesimu.md) | Format and custom dimensions come from particular trailer fields; this is page-format evidence, not sheet CRUD or simulation evidence. | Leave format and serialization rules unchanged. |
 
 ## Code to preserve and build on
@@ -114,10 +114,39 @@ Use Node **>=24.22.1**, pnpm **12.15.0**, and the existing Playwright **Chrome**
 2. Open **only** `D1-A.cad` and `D1-B.cad`; with A focused, run active-only, then all mode. Capture both drawings for OFF → ON → OFF, A's actual coil, B's actual contact/pilot and each Run status. Record single Stop. Repeat with `D1-B-renombrado.cad` in place of B. Separately demonstrate direct operator propagation on `S_TEST` and `Q1` in an isolated two-file fixture where each representative device exists in both files; do not rely on the D0 accidentally open run or a cropped drawing. Repeat any result used as a rule.
 3. Pass only if local positive and renamed controls are valid, active-only limits Run to A, all/Stop is reproducible with both drawings, operator action repeats while B's output does not follow A's coil, and evidence is attached/reviewed. If output coupling is observed, a control fails, or observations are ambiguous, leave Cut 4 blocked and revise the proposed policy. H1/H2 use their own controlled reference variants and do not authorize any cross-sheet change in this plan.
 
-### Cut 4 — Coordinate all open documents (blocked pending D1)
+### D1 gate result — 2026-12-09
 
-- Add **Simular todos los documentos** as an explicit alternative to **Simular documento** only after the gate. Freeze participant IDs at Start; new tabs do not silently join, and participating tabs cannot be edited or closed until Stop. Use one coordinator over independent sessions. Start all-or-none: every participant must load successfully before any step is published. Startup/runtime failure stops the set, labels the owning failure, preserves affected logs for inspection and rejects stale replies. Stop all once; a browser-side tick is a product choice, not a claim about CADe's clock internals.
-- If the D1 gate confirms compatible action propagation, emit one ordered operator **state assignment** (not replayed toggles) per direct maintained-switch/protection action, matching a nonempty literal designator and the proven compatible kind within the participant set. No trimming/case-folding, blank labels, momentary pulses, standalone selector/timer extrapolation, synthesized input, rebroadcast loop, or solver-output propagation. Resolve independently inside each destination and let existing local engine behavior decide its state. Keep document IDs, networks, wires, coils, contacts, faults and outputs separate.
+Executed on CADe_SIMU **1.0.0.1** (Windows) over byte-identical copies of the six fixtures (hashes match the evidence index). Every capture was read back through pixel histograms of the coil border and the lamp fill, not by eye. Full detail, filenames and the operational notes are in the [D1 evidence index](../docs/pruebas/cadesimu-d1/README.md).
+
+| Run | Observed |
+|---|---|
+| Local controls | `D0-control` OFF→ON→OFF-post ends **latched** (coil border red, pilot green with `S_TEST` open). `D0-control-renombrado` lights on ON and **drops** on OFF-post. `D1-B-control-local` latches from a held press of `S1`. |
+| Isolated A/B, active-only | Only A runs (coil `-K_TEST` energized, `H3` green). B stays in **Edición**: a click selects `F0` with a marquee instead of actuating it, and its pilot stays off. One Stop returns both to edit. |
+| Isolated A/B, all mode | With A OFF, B is off. With A ON, B's `-K_TEST` contact **closes**, its local `-K_X` coil energizes and `H_TEST` lights — without touching B. Repeated twice. Negative control with `D1-B-renombrado` (`-K_OTRO`): contact open, pilot off. |
+| Direct actions | Dedicated pair `D1-A` + `010C-directa-B.cad` (copy of `D1-B` with `8000#S1`→`8008#S_TEST`; SHA-256(16) `ABE38146FA4A71F8`). `S_TEST` closes and opens in B when actuated in A. `Q1` opened in A twice: B's `Q1` stays closed. |
+
+**The stated pass condition was not met.** The gate asked that "B's contact/pilot do not follow A's coil, including with a matching label"; B's contact *does* follow it, and the renamed control proves the link is the literal designator. The gate therefore **contradicts** the decision table instead of confirming it.
+
+What CADe actually does in all-documents mode — one network keyed by literal designator, not independent sessions:
+
+- a coil in one document drives a same-named contact in another (renaming the contact cuts the link);
+- 2-terminal maintained switches (`8008`) share their position across documents, in both directions;
+- multi-pole breakers (`6009`, with the `8018` auxiliary) keep per-instance state — four observations, no coupling;
+- a resident local latch in B keeps its own state once started (B's `-K_X` contact holds after A returns to OFF).
+
+Consequences for Cut 4 — the current design must not be implemented as written:
+
+- A coordinator of *independent* sessions with "no output sharing" would behave differently from CADe. Parity needs either a shared designator registry across session boundaries or an explicit, documented divergence.
+- Operator propagation must be specified per device kind: `8008`/`8000` switches propagate; `6009` breakers do not.
+- Coil→contact coupling must be modelled, or excluded by an explicit product decision — it is observed and reproducible, so silence would be a false claim.
+- Policy options to choose before any code: (a) reproduce CADe with a shared registry; (b) reproduce the safer subset (operator actions only, no solver coupling) and document the divergence; (c) drop Cut 4 from this plan.
+
+H1/H2 remain untouched by this result.
+
+### Cut 4 — Coordinate all open documents (blocked: D1 executed, policy under revision)
+
+- Add **Simular todos los documentos** as an explicit alternative to **Simular documento** only after an agreed policy revision (the gate ran and contradicted the original premise; see §D1 gate result). Freeze participant IDs at Start; new tabs do not silently join, and participating tabs cannot be edited or closed until Stop. Use one coordinator over independent sessions. Start all-or-none: every participant must load successfully before any step is published. Startup/runtime failure stops the set, labels the owning failure, preserves affected logs for inspection and rejects stale replies. Stop all once; a browser-side tick is a product choice, not a claim about CADe's clock internals.
+- If the D1 gate confirms compatible action propagation, emit one ordered operator **state assignment** (not replayed toggles) per direct maintained-switch/protection action, matching a nonempty literal designator and the proven compatible kind within the participant set. No trimming/case-folding, blank labels, momentary pulses, standalone selector/timer extrapolation, synthesized input, rebroadcast loop, or solver-output propagation. Resolve independently inside each destination and let existing local engine behavior decide its state. Keep document IDs, networks, wires, coils, contacts, faults and outputs separate. **Known conflict:** that separation is exactly what CADe does *not* do for same-named coils and contacts, so this bullet describes the chosen divergence, not parity. State the divergence in the product docs if this path is taken.
 - Expand `document-simulation.test.ts` and `open-documents.spec.ts` for actual Run membership, all-or-none startup, late failure/stop, view switch, shared verified actions, blank/incompatible/different name negatives, and same name but separate electrical outputs. Use reviewed fixture copies and keep real TypeScript and pinned Rust parity green; no new solver/protocol/packaging.
 
 **Gate:** rerun Cut 3 and final commands with the D1/negative assertions, then record two-tab live evidence for A-only, all, individual Run, one Stop, separate outputs and no silent inclusion of a later opened tab.
