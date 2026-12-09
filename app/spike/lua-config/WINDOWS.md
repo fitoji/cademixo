@@ -6,6 +6,8 @@ Run the positive and negative controls below on the **same build and browser**. 
 
 Use the repository's Node pin (24.22.1) and an installed Google Chrome. The commands copy the spike to a temporary directory, not into the app's build. `npm.cmd` is the Windows npm launcher. Keep the temporary directory and logs until the run has been reviewed.
 
+If the default `chrome` channel or bundled Chromium aborts in `browserType.launch`, set `CHROME_PATH` to a Chrome or Chrome for Testing executable; the harness passes it to Playwright as `executablePath` and keeps Chromium's own sandbox enabled.
+
 ```powershell
 $ErrorActionPreference = 'Stop'
 function Invoke-Checked([string]$Log, [scriptblock]$Command) {
@@ -31,6 +33,8 @@ try {
   Invoke-Checked wasm-embed.log { node -e "const fs=require('node:fs');const b64=fs.readFileSync(require.resolve('wasmoon/dist/glue.wasm')).toString('base64');fs.writeFileSync('app/spike/lua-config/wasm-data.mjs','export default '+JSON.stringify('data:application/octet-stream;base64,'+b64)+';')" }
   Invoke-Checked node-worker.log { node --test app/spike/lua-config/node-check.mjs app/spike/lua-config/csp-proof.test.mjs }
   Invoke-Checked build.log { node node_modules/vite/bin/vite.js build app/spike/lua-config }
+  # When the default chrome channel or bundled Chromium aborts in browserType.launch:
+  # $env:CHROME_PATH = 'C:\path\to\chrome.exe'
   $previous = $env:BLOCK_WASM
   try {
     $env:BLOCK_WASM = '0'
@@ -44,7 +48,7 @@ try {
 }
 ```
 
-For bundled Chromium instead, install it with `npm.cmd exec -- playwright install chromium` in the scratch directory and set `$env:BUNDLED_CHROMIUM = '1'` before running both browser controls. Use the same browser for the pair; if installed Chrome does not launch, record that failure rather than counting it as the negative control.
+For bundled Chromium instead, install it with `npm.cmd exec -- playwright install chromium` in the scratch directory and set `$env:BUNDLED_CHROMIUM = '1'` before running both browser controls. If neither installed Chrome nor bundled Chromium launches, point `$env:CHROME_PATH` at a Chrome or Chrome for Testing executable and rerun both controls with it. Use the same browser for the pair; if a browser does not launch, record that failure rather than counting it as the negative control.
 
 ## Return these results
 

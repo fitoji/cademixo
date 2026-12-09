@@ -28,7 +28,8 @@ let browser;
 try {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const channel = process.env.BUNDLED_CHROMIUM === '1' ? undefined : 'chrome';
-  browser = await chromium.launch({ channel, chromiumSandbox: true });
+  const executablePath = process.env.CHROME_PATH;
+  browser = await chromium.launch({ channel: executablePath ? undefined : channel, executablePath, chromiumSandbox: true });
   const page = await browser.newPage();
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   await page.waitForFunction(() => typeof globalThis.runSpike === 'function');

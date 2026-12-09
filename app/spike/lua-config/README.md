@@ -1,6 +1,6 @@
 # F03 spike: evaluate Config v1 in an isolated Worker
 
-**Do not integrate yet.** The pinned Wasmoon artifact can run the contract fixtures with a bounded Lua allocator and external cancellation in Node Workers. The Vite production Worker bundle builds; browser launch was blocked on this machine, so the browser CSP and host-isolation gate remains open. This directory is not imported by the app and runs only fixed fixtures in a scratch directory. It does not activate or save profiles.
+**Do not integrate yet.** The pinned Wasmoon artifact can run the contract fixtures with a bounded Lua allocator and external cancellation in Node Workers. The Vite production Worker bundle builds. The default `channel: 'chrome'` and bundled Chromium abort in `browserType.launch` under this machine's sandbox; a Chrome for Testing binary passed both browser controls through `CHROME_PATH` (see the measured table). The Windows target and the deployed Worker header behavior remain unverified, so the browser CSP and host-isolation gate stays open. This directory is not imported by the app and runs only fixed fixtures in a scratch directory. It does not activate or save profiles.
 
 ## Reproduce from the repository root
 
@@ -24,7 +24,7 @@ node app/spike/lua-config/browser-check.mjs
 BLOCK_WASM=1 node app/spike/lua-config/browser-check.mjs
 ```
 
-The browser test uses installed Chrome by default. To use Playwright's installed Chromium, prefix the last two commands with `BUNDLED_CHROMIUM=1` (also pass `BLOCK_WASM=1` for the negative control). Chromium's own sandbox stays enabled. The harness binds a temporary loopback HTTP server and exits after testing. No npm dependencies, lockfile, generated WASM artifact, or CSP changes land in the app.
+The browser test uses installed Chrome by default. To use Playwright's installed Chromium, prefix the last two commands with `BUNDLED_CHROMIUM=1` (also pass `BLOCK_WASM=1` for the negative control). When neither can launch (for example, `browserType.launch` aborting under the current sandbox), set `CHROME_PATH` to a Chrome or Chrome for Testing executable; the harness passes it to Playwright as `executablePath`. Chromium's own sandbox stays enabled. The harness binds a temporary loopback HTTP server and exits after testing. No npm dependencies, lockfile, generated WASM artifact, or CSP changes land in the app.
 
 The tested npm lockfile reports Wasmoon's integrity as `sha512-FlRLb15WwAOz1A9OQDbf6oOKKSiefi5VK0ZRF2wgH9xk3o5SnU11tNPaOnQuAh1Ucr66cwwvVXaeVRaFdRBt5g==`; its Lua C API reports `504` (Lua 5.4).
 
@@ -34,7 +34,7 @@ The tested npm lockfile reports Wasmoon's integrity as `sha512-FlRLb15WwAOz1A9OQ
 | --- | --- |
 | Node real Worker | 27/27 fixtures passed. Cold Worker starts were 28–46 ms; ordinary evaluation plus Worker shutdown took 4–6 ms (24 cases). The loop ended at ~253 ms; the following fresh Worker succeeded. The allocator pressure fixture returned `memory_limit` in ~37 ms after readiness. |
 | Vite 8.3.8 production spike | Built. WASM is 271,581 bytes (110,854 bytes gzip); the generated Worker, including its inline WASM, is 477,251 bytes (183,294 bytes gzip). The entry chunk is 1,591 bytes and constructs no Worker until requested. Artifact sizes can vary with bundler dependencies. |
-| Chrome / packaged Chromium | Both aborted in `browserType.launch` before any assertions, including on an escalated command-runner retry with Chromium's own sandbox enabled. Chrome reported `SIGABRT`/`EPERM`; packaged Chromium also printed Mach bootstrap `Permission denied (1100)`. No browser-side pass is claimed. |
+| Chrome / packaged Chromium | Both aborted in `browserType.launch` before any assertions on this machine: Chrome reported `SIGABRT`/`kill EPERM`; packaged Chromium printed Mach bootstrap `Permission denied (1100)`. A Chrome for Testing 158.0.8127.36 binary through `CHROME_PATH` launches under the same sandbox and both controls pass: positive `27 browser cases passed`; negative `1 browser cases passed` with `diagnostic: wasm_csp_denied`, `effectiveDirective: script-src`, `blockedURI: wasm-eval`, `disposition: enforce`. This is local macOS evidence; the Windows target and deployed Worker headers stay pending. |
 
 ## Design and limits
 
