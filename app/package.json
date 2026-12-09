@@ -1,6 +1,6 @@
 {
   "name": "cademixo",
-  "version": "0.20.1",
+  "version": "0.20.2",
   "private": true,
   "type": "module",
   "description": "Simulador eléctrico compatible con archivos CADe_SIMU",
