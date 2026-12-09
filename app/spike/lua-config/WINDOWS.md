@@ -25,6 +25,7 @@ Copy-Item contracts/fixtures/config-v1 "$scratch/contracts/fixtures/" -Recurse
 Push-Location $scratch
 try {
   Invoke-Checked npm-init.log { npm.cmd init -y }
+  Invoke-Checked npm-module.log { npm.cmd pkg set type=module }
   Invoke-Checked npm-install.log { npm.cmd install --ignore-scripts --save-exact wasmoon@1.16.0 vite@8.3.8 playwright@1.65.1 }
   Invoke-Checked wasmoon-pin.log { node -e "const got=require('./package-lock.json').packages['node_modules/wasmoon'].integrity; const want='sha512-FlRLb15WwAOz1A9OQDbf6oOKKSiefi5VK0ZRF2wgH9xk3o5SnU11tNPaOnQuAh1Ucr66cwwvVXaeVRaFdRBt5g=='; if(got!==want) throw Error('Wasmoon integrity mismatch'); console.log(got)" }
   Invoke-Checked wasm-embed.log { node -e "const fs=require('node:fs');const b64=fs.readFileSync(require.resolve('wasmoon/dist/glue.wasm')).toString('base64');fs.writeFileSync('app/spike/lua-config/wasm-data.mjs','export default '+JSON.stringify('data:application/octet-stream;base64,'+b64)+';')" }
@@ -43,7 +44,7 @@ try {
 }
 ```
 
-For bundled Chromium instead, set `$env:BUNDLED_CHROMIUM = '1'` before running both browser controls. Use the same browser for the pair; if installed Chrome does not launch, record that failure rather than counting it as the negative control.
+For bundled Chromium instead, install it with `npm.cmd exec -- playwright install chromium` in the scratch directory and set `$env:BUNDLED_CHROMIUM = '1'` before running both browser controls. Use the same browser for the pair; if installed Chrome does not launch, record that failure rather than counting it as the negative control.
 
 ## Return these results
 
