@@ -1,4 +1,5 @@
 import { MAX_BYTES, fail } from './protocol.mjs';
+import { isWasmCspDenial } from './csp-proof.mjs';
 
 /** One Worker per fixed-fixture evaluation, never reuse a timed-out VM. */
 export function run(create, source, platform = 'web') {
@@ -30,6 +31,13 @@ export function run(create, source, platform = 'web') {
           timer = setTimeout(() => finish(fail('timeout')), 250);
           worker.postMessage({ source, platform });
         } else if (ready !== undefined) void finish(message);
+        else if (isWasmCspDenial(message.initCspDenial)) {
+          void finish({ ...fail('wasm_csp_denied'), cspViolation: {
+            effectiveDirective: message.initCspDenial.effectiveDirective,
+            blockedURI: message.initCspDenial.blockedURI,
+            disposition: message.initCspDenial.disposition,
+          } });
+        }
       }, () => finish(fail('worker_error')));
       timer = setTimeout(() => finish(fail('init_timeout')), 5_000);
     } catch { void finish(fail('worker_error')); }

@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { chromium } from 'playwright';
 import { cases, outcome } from './fixtures.mjs';
+import { isWasmCspDenial } from './csp-proof.mjs';
 
 const allowWasm = process.env.BLOCK_WASM !== '1';
 const requests = [];
@@ -41,8 +42,17 @@ try {
       finally { clearInterval(interval); }
     }, { source, platform });
     const expectedCode = expected.diagnostics?.[0].code;
-    if (!allowWasm) assert.equal(result.diagnostics[0].code, 'worker_error');
-    else {
+    if (!allowWasm) {
+      assert.equal(result.ok, false);
+      assert.equal(result.diagnostics?.[0]?.code, 'wasm_csp_denied', 'initialization must fail due to enforced WASM CSP');
+      assert.ok(isWasmCspDenial(result.cspViolation), 'browser must report an enforced script-src wasm-eval violation');
+      assert.equal(result.cspViolation?.effectiveDirective, 'script-src');
+      assert.equal(result.cspViolation?.blockedURI, 'wasm-eval');
+      assert.equal(result.cspViolation?.disposition, 'enforce');
+      assert.equal(result.initMs, null, 'the Worker must not become ready');
+      assert.equal(result.evalMs, null, 'no source may be evaluated');
+      console.log(JSON.stringify({ diagnostic: 'wasm_csp_denied', ...result.cspViolation }));
+    } else {
       assert.deepEqual(outcome(result), expected);
       if (expectedCode === 'timeout') assert.ok(beats > 5);
       else if (expectedCode !== 'source_limit') assert.equal(result.networkDenied, true);
