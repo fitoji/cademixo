@@ -354,6 +354,18 @@
   --phase-2: #ff10d7;
   --phase-3: #fadf27;
   --neon-glow: 0 0 18px -4px color-mix(in oklab, var(--primary) 60%, transparent);
+
+  /*
+   * Niveles de halo y tiempos del chrome. Salen de `--primary`, que en Neon ya
+   * es el cian: no hay tokens de matiz nuevos porque duplicar `--phase-*` haría
+   * que el color de fase dejara de significar algo eléctrico.
+   */
+  --neon-glow-sm: 0 0 8px color-mix(in oklab, var(--primary) 45%, transparent);
+  --neon-glow-md: 0 0 18px color-mix(in oklab, var(--primary) 55%, transparent);
+  --neon-fast: 160ms;
+  --neon-arrive: 280ms;
+  --neon-ease: cubic-bezier(0.2, 0.7, 0.3, 1);
+
   scrollbar-color: var(--input) transparent;
   caret-color: var(--primary);
 }
@@ -569,6 +581,95 @@
 @media (forced-colors: active) {
   :root.neon .canvas-command-dock button[aria-pressed='true'] { border: 1px solid Highlight; }
   :root.neon .canvas-command-dock button:focus-visible { outline-color: Highlight; }
+}
+
+/*
+ * Iluminación del chrome Neon.
+ *
+ * El brillo dice estado —foco, pulsado, pestaña activa, corrida— y nunca decora:
+ * las superficies en reposo quedan mate. Las sombras no se animan (aparecen y
+ * desaparecen con el estado); lo único que se mueve es opacidad y transform.
+ * Todo cuelga de hooks que ya existen, así que el estilo no necesita TSX y las
+ * reglas de los otros tres mundos no se tocan.
+ */
+@keyframes neon-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+}
+
+/* Marca de corrida: entra una vez cuando aparece, no late mientras dura. */
+:root.neon [role='status'][data-run-document] {
+  animation: neon-arrive var(--neon-arrive) var(--neon-ease);
+}
+
+/*
+ * Los controles se seleccionan por `data-size`, que sólo pone el Button de
+ * shadcn: `TooltipTrigger asChild` reescribe `data-slot` con el suyo, así que
+ * `[data-slot='button']` dejaría afuera a casi todo el chrome del encabezado.
+ */
+
+/* Botón primario: es el único control del chrome con relleno sólido. */
+:root.neon [data-size][data-variant='default']:hover:not(:disabled) {
+  box-shadow: var(--neon-glow-sm);
+}
+
+/*
+ * Foco: se conserva el anillo de siempre y se le suma el halo. El anillo de
+ * Tailwind vive en `--tw-ring-shadow`; reponerlo evita que pintar el halo apague
+ * el foco, que es la señal que no se puede perder.
+ */
+:root.neon [data-size]:focus-visible {
+  box-shadow: var(--tw-ring-shadow, 0 0 0 0 transparent), var(--neon-glow-sm);
+}
+
+/* Corrida: el botón Simular ya expone `aria-pressed`. */
+:root.neon [data-size][aria-pressed='true']:not(:focus-visible) {
+  box-shadow: var(--neon-glow-sm);
+}
+
+/*
+ * Pestaña activa: el borde que ya la distingue pasa a iluminar. El halo va por
+ * dentro porque la fila de pestañas recorta su desborde y un brillo exterior se
+ * perdería.
+ */
+:root.neon .document-tab:has(> [aria-selected='true']) {
+  border-color: color-mix(in oklab, var(--primary) 55%, var(--border));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary) 55%, transparent);
+}
+
+/* Diálogos: borde encendido; la apertura sigue siendo de tw-animate-css. */
+:root.neon [data-slot='dialog-content'] {
+  border-color: color-mix(in oklab, var(--primary) 42%, var(--border));
+  box-shadow: var(--neon-glow-md), var(--elev-float);
+}
+
+/* Paleta: el renglón responde sin moverse; se recorre leyendo, no mirando. */
+:root.neon [data-palette] [data-slot='accordion-trigger']:hover,
+:root.neon [data-palette] [data-slot='accordion-trigger']:focus-visible {
+  background: color-mix(in oklab, var(--primary) 10%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root.neon [role='status'][data-run-document] {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  :root.neon [data-size][aria-pressed='true'] {
+    border: 1px solid Highlight;
+  }
+
+  :root.neon .document-tab:has(> [aria-selected='true']) {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+
+  :root.neon [data-palette] [data-slot='accordion-trigger']:focus-visible {
+    outline: 2px solid Highlight;
+  }
 }
 
 /*

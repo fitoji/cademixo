@@ -220,6 +220,9 @@ Do:
 - Do nombrar las acciones con palabras en los menús, con el atajo en mono a la derecha, y sacar ese atajo de `useShortcutHint` sobre la misma tecla que registra el atajo: el registro de ui-sdk imprime ⌘ en Apple y Ctrl en el resto.
 - Do dejar el foco visible con borde de anillo más halo de 3px, en ambos temas.
 - Do cambiar de estilo sin cambiar el significado del esquema: la tinta del dibujo, el archivo y el round-trip no dependen del mundo visual.
+- Do iluminar sólo lo que dice algo —foco, pulsado, pestaña activa, corrida— y dejar las superficies en reposo mate.
+- Don't usar los colores de fase (`--phase-*`) en el chrome ni duplicarlos con otro nombre: el cian, el magenta y el ámbar ya significan L1, L2 y L3 dentro del plano.
+- Don't animar sombras ni filtros, ni dejar una animación infinita en el chrome. Una animación sin su par `prefers-reduced-motion` es un defecto, no un detalle.
 
 ## Los dos mundos
 
@@ -248,23 +251,46 @@ motivo por el que el inspector está abierto.
 
 Clara toma de Lovable la interfaz compacta en sans serif del sistema, el papel cálido y los radios de 6/8/10 px. Las pestañas de archivos ocupan una sola fila desplazable: la activa combina fondo rojo y subrayado, con cierre independiente. Las páginas conocidas se destacan dentro del lienzo con fondo de papel y contorno neutro que siguen sus dimensiones reales; si el archivo no define medidas legibles, el lienzo no inventa un tamaño. El marco decorativo no cambia el archivo, la tinta ni la geometría eléctrica.
 
+### Neon
+
+Neon toma de Lovable la paleta en OKLCH, Outfit para la interfaz y Fira Code
+para los datos, más el dock radial del lienzo. Es el único estilo cuya identidad
+es la luz, así que el brillo ahí **es** información: aparece en foco, pulsado,
+pestaña activa y corrida, y desaparece en reposo. Los niveles salen de
+`--primary` (`--neon-glow-sm`, `--neon-glow-md`), nunca de `--phase-*`: el color
+de fase sigue significando L1, L2 y L3 dentro del plano.
+
+Reglas de movimiento del estilo, verificadas por
+`app/test/neon-motion-css.test.ts`:
+
+- sólo se animan `opacity`, `transform` y `stroke-dashoffset`;
+- las sombras no se animan: aparecen y desaparecen con el estado;
+- ninguna animación del chrome es infinita;
+- toda animación declara su par `prefers-reduced-motion: reduce` en el mismo archivo.
+
+El lienzo no gana efectos propios: la selección se sigue leyendo en el grosor del
+trazo —ahora con una transición corta— y el movimiento de los conductores
+energizados y del motor ya existía como evidencia de la simulación.
+
 ## Contraste
 
 `app/test/contraste.test.ts` resuelve los tokens de `index.css` para los cuatro
-mundos y calcula ratios WCAG. Si un token se mueve y deja de cumplir, el test lo
+estilos y calcula ratios WCAG. Neon declara su paleta en OKLCH, así que el test
+convierte OKLCH a sRGB: sin eso el estilo quedaría fuera de la medición y el
+contraste se estimaría a ojo. Si un token se mueve y deja de cumplir, el test lo
 dice con el par y el número en la mano. No se estima a ojo: un texto puede verse
 bien en una captura y estar en 3.9:1.
 
 Medido al cierre de este trabajo:
 
-| Qué | Clásico día | Clásico noche | Moderno día | Moderno noche | Mínimo |
-|---|---|---|---|---|---|
-| Texto sobre panel | 16.44 | 14.43 | 17.72 | 13.22 | 4.5 |
-| Texto secundario sobre panel | 5.51 | 6.97 | 6.61 | 5.60 | 4.5 |
-| Botón primario | 6.21 | 7.21 | 6.29 | 6.29 | 4.5 |
-| Destructivo sobre panel | 5.46 | 6.41 | 4.83 | 5.74 | 4.5 |
-| Foco | 4.88 | 6.53 | 6.29 | 5.18 | 3 |
-| Borde de campo | 1.51 | 1.38 | 3.00 | 3.16 | 3 |
+| Qué | Clásico día | Clásico noche | Moderno día | Moderno noche | Neon noche | Mínimo |
+|---|---|---|---|---|---|---|
+| Texto sobre panel | 16.44 | 14.43 | 17.72 | 13.22 | 15.64 | 4.5 |
+| Texto secundario sobre panel | 5.51 | 6.97 | 6.61 | 5.60 | 6.78 | 4.5 |
+| Botón primario | 6.21 | 7.21 | 6.29 | 6.29 | 11.59 | 4.5 |
+| Destructivo sobre panel | 5.46 | 6.41 | 4.83 | 5.74 | 4.58 | 4.5 |
+| Foco | 4.88 | 6.53 | 6.29 | 5.18 | 10.81 | 3 |
+| Borde de campo | 1.51 | 1.38 | 3.00 | 3.16 | 3.33 | 3 |
 
 ### Dos excepciones declaradas
 

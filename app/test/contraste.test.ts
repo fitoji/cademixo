@@ -46,12 +46,60 @@ const WORLDS: Record<string, string[]> = {
   'moderno día': [':root', ':root.moderno'],
   'moderno noche': [':root', '.dark', ':root.moderno', '.dark.moderno'],
   'clara día': [':root', ':root.clara'],
+  // Neon fuerza modo noche: la clase `.dark` también está en `<html>`.
+  'neon noche': [':root', '.dark', ':root.neon'],
 };
+
+/**
+ * Resuelve las indirecciones simples del tema (`--ring: var(--primary)`), que
+ * Neon usa para no repetir valores. Sin esto el token llegaría al cálculo como
+ * la cadena `var(--primary)` en vez de como un color.
+ */
+function resolve(tokens: Record<string, string>): Record<string, string> {
+  const out = { ...tokens };
+  for (let pass = 0; pass < 4; pass += 1) {
+    for (const key of Object.keys(out)) {
+      const ref = /^var\((--[a-z0-9-]+)\)$/i.exec(out[key]!.trim());
+      if (ref && out[ref[1]!] !== undefined) out[key] = out[ref[1]!]!;
+    }
+  }
+  return out;
+}
 
 function tokens(world: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const selector of WORLDS[world]!) Object.assign(out, decls(block(selector)));
-  return out;
+  return resolve(out);
+}
+
+/**
+ * OKLCH → sRGB. Neon declara su paleta en OKLCH; sin esto ese mundo quedaría
+ * fuera de la medición y el contraste se estimaría a ojo, que es justo lo que
+ * este test existe para evitar.
+ */
+function oklchToRgb(l: number, c: number, hDeg: number): [number, number, number] {
+  const h = (hDeg * Math.PI) / 180;
+  const a = c * Math.cos(h);
+  const b = c * Math.sin(h);
+
+  const lms = [
+    (l + 0.3963377774 * a + 0.2158037573 * b) ** 3,
+    (l - 0.1055613458 * a - 0.0638541728 * b) ** 3,
+    (l - 0.0894841775 * a - 1.291485548 * b) ** 3,
+  ];
+
+  const linear = [
+    4.0767416621 * lms[0]! - 3.3077115913 * lms[1]! + 0.2309699292 * lms[2]!,
+    -1.2684380046 * lms[0]! + 2.6097574011 * lms[1]! - 0.3413193965 * lms[2]!,
+    -0.0041960863 * lms[0]! - 0.7034186147 * lms[1]! + 1.707614701 * lms[2]!,
+  ];
+
+  const encode = (v: number): number => {
+    const s = v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055;
+    return Math.max(0, Math.min(255, Math.round(s * 255)));
+  };
+
+  return [encode(linear[0]!), encode(linear[1]!), encode(linear[2]!)];
 }
 
 function parse(value: string | undefined): Rgba | null {
@@ -60,6 +108,11 @@ function parse(value: string | undefined): Rgba | null {
   if (hex) {
     const n = parseInt(hex[1]!, 16);
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 1];
+  }
+  const oklch = /^oklch\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\s*\)$/i.exec(value);
+  if (oklch) {
+    const [r, g, b] = oklchToRgb(+oklch[1]!, +oklch[2]!, +oklch[3]!);
+    return [r, g, b, oklch[4] === undefined ? 1 : +oklch[4]];
   }
   const rgb = /^rgb\(\s*(\d+)\s+(\d+)\s+(\d+)\s*(?:\/\s*([\d.]+)\s*)?\)$/i.exec(value);
   if (rgb) return [+rgb[1]!, +rgb[2]!, +rgb[3]!, rgb[4] === undefined ? 1 : +rgb[4]];

@@ -272,6 +272,15 @@
 }
 
 /*
+ * Neon: la selección ya se lee en el grosor del trazo. Se transiciona sólo el
+ * ancho —el color sigue siendo instantáneo— para que el cambio se sienta sin
+ * agregar geometría ni sombras al lienzo.
+ */
+:root.neon .sym path {
+  transition: stroke-width var(--neon-fast) var(--neon-ease);
+}
+
+/*
  * Los rellenos macizos se quedaban en tinta: el símbolo cambiaba de contorno
  * pero su área sólida no, así que un símbolo relleno se veía igual seleccionado
  * o no.
@@ -417,6 +426,14 @@
   [data-state='timing'] .sym {
     animation: none;
   }
+  /* El halo de búsqueda no late: el anillo punteado alcanza para encontrarlo. */
+  .mark {
+    animation: none;
+  }
+  :root.neon .sym path,
+  :root.neon .wire.sel {
+    transition: none;
+  }
 }
 
 .wire.live.alt {
@@ -432,6 +449,10 @@
 .wire.sel {
   stroke: var(--select);
   stroke-width: calc(var(--wire-w) * 2);
+}
+
+:root.neon .wire.sel {
+  transition: stroke-width var(--neon-fast) var(--neon-ease);
 }
 
 .junction {
