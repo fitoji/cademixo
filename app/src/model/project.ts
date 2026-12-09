@@ -279,8 +279,15 @@ export function modelOfRecord(rec: CadeRecord, sheet = 0): CadeRecordModel {
   };
 
   if (kind === 'text') {
-    // el texto libre cierra el registro, pegado tras el último '#'
-    base.text = rec.raw.slice(rec.raw.lastIndexOf('#') + 1);
+    // El texto libre cierra el registro, pegado tras el último '#'. La
+    // geometría va en el bloque de '*' que sigue a la cabecera, con el mismo
+    // layout que un componente: para una etiqueta es la caja del renglón
+    // (`x1,y1`–`x2,y2`) y su alto es el tamaño de la fuente. Verificado
+    // contra CADe_SIMU: el texto arranca en `x1` y `y2-y1` coincide con el alto.
+    const end = rec.raw.lastIndexOf('#');
+    const star = rec.raw.indexOf('*', rec.raw.indexOf('#'));
+    if (star !== -1 && star < end) base.geometry = splitNumbers(rec.raw.slice(star, end));
+    base.text = rec.raw.slice(end + 1);
     return base;
   }
 
@@ -565,6 +572,24 @@ function declaredBoxOf(rec: CadeRecordModel): { x: number; y: number; w: number;
 export function boundsOf(rec: CadeRecordModel): { x: number; y: number; w: number; h: number } | null {
   const base = baseBoxOf(rec);
   return base === null ? null : transformBox(base, rec.transform);
+}
+
+/**
+ * Caja de una etiqueta de texto (código 8). El registro guarda el renglón como
+ * `x1,y1`–`x2,y2`: el texto se dibuja alineado a la izquierda en `x1` y su
+ * alto (`y2-y1`) es el tamaño de la fuente. `null` si el registro no trae la
+ * caja, para no inventar una posición.
+ */
+export function textBoxOf(rec: CadeRecordModel): { x: number; y: number; w: number; h: number } | null {
+  if (rec.kind !== 'text') return null;
+  const g = rec.geometry;
+  if (g.length <= GEOMETRY.y2) return null;
+  const x = Math.min(g[GEOMETRY.x]!, g[GEOMETRY.x2]!);
+  const y = Math.min(g[GEOMETRY.y]!, g[GEOMETRY.y2]!);
+  const w = Math.abs(g[GEOMETRY.x2]! - g[GEOMETRY.x]!);
+  const h = Math.abs(g[GEOMETRY.y2]! - g[GEOMETRY.y]!);
+  if (w === 0 && h === 0) return null;
+  return { x, y, w, h };
 }
 
 /**

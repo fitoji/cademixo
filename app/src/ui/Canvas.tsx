@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { JSX, KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react';
 import { Grid3x3Icon, KeyboardIcon, MagnetIcon, MaximizeIcon, MinusIcon, MousePointer2Icon, PlusIcon, RouteIcon } from 'lucide-react';
-import { baseBoxOf, boundsOf, boxOf, originOf, wirePoints, type CadeRecordModel, type WirePoints } from '../model/project.ts';
+import { baseBoxOf, boundsOf, boxOf, originOf, textBoxOf, wirePoints, type CadeRecordModel, type WirePoints } from '../model/project.ts';
 import { resolveSymbol } from '../symbols/library.ts';
 import { shapesBounds } from '../symbols/draw.ts';
 import { componentHitBox } from './hit-box.ts';
@@ -286,7 +286,12 @@ export function Canvas(props: Props): JSX.Element {
       if (y > maxY) maxY = y;
     };
     for (const rec of records) {
-      if (rec.kind === 'component') {
+      if (rec.kind === 'text') {
+        const box = textBoxOf(rec);
+        if (box === null) continue;
+        push(box.x, box.y);
+        push(box.x + box.w, box.y + box.h);
+      } else if (rec.kind === 'component') {
         const b = boundsOf(rec);
         if (!b) continue;
         push(b.x, b.y);
@@ -1395,6 +1400,28 @@ function SceneView({
                   points={dragDelta?.wires.get(rec.id)}
                 />
               );
+            if (rec.kind === 'text') {
+              const box = textBoxOf(rec);
+              if (box === null || rec.text.trim() === '') return null;
+              // CADe guarda la caja del renglón y usa su alto como tamaño de
+              // fuente; el campo 20 es el peso (700 = negrita). La línea de
+              // base se apoya en el alto de mayúscula (~0.72 del tamaño) para
+              // que la tinta quede dentro de la caja.
+              const size = box.h > 0 ? box.h : 4;
+              const weight = (rec.geometry[20] ?? 0) >= 600 ? 700 : 400;
+              return (
+                <text
+                  key={rec.id}
+                  className="record-text"
+                  x={box.x}
+                  y={box.y + size * 0.72}
+                  fontSize={size}
+                  fontWeight={weight}
+                >
+                  {rec.text}
+                </text>
+              );
+            }
             if (rec.kind !== 'component') return null;
             return (
               <Component

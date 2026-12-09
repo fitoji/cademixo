@@ -86,6 +86,18 @@
   font-weight: 600;
 }
 
+/* Etiquetas de texto libre (código 8). CADe guarda la caja del renglón y usa
+   su alto como tamaño de fuente, en negrita; el color sigue la tinta del plano.
+   No son interactivas: el lienzo las trata como parte del dibujo. */
+.record-text {
+  fill: var(--ink);
+  /* Métrica de CADe: escribe con una sans de proporción ~0.5 em por carácter.
+     La fuente de interfaz es más angosta y los rótulos quedaban ~30% cortos
+     contra el mismo ancho de caja. */
+  font-family: Arial, 'Liberation Sans', Helvetica, sans-serif;
+  pointer-events: none;
+}
+
 /* El grosor de la tinta entra por variable: el hover y la selección lo suben
    desde el grupo en vez de repintar cada trazo por separado. */
 .sym path:where(:not([stroke])) {
