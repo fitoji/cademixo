@@ -18,16 +18,7 @@
  * una tecla cuando el foco no está escribiendo.
  */
 export { useShortcut, useShortcutHint } from '@ui-sdk/react/shortcuts';
-
-/**
- * ui-sdk decide Apple desde `navigator.platform || userAgent`, pero no expone
- * esa función en su API pública. La repetimos acá, en la única puerta al
- * paquete, para normalizar las combinaciones que graba el usuario.
- */
-export function isApplePlatform(): boolean {
-  if (typeof navigator === 'undefined') return false;
-  return /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
-}
+export { isApplePlatform } from '../config/shortcut-policy.ts';
 
 /**
  * Controles que ya usan la barra espaciadora: un `<button>` dispara su clic, una

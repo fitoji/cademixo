@@ -1,0 +1,46 @@
+# F03 spike: evaluate Config v1 in an isolated Worker
+
+**Do not integrate yet.** The pinned Wasmoon artifact can run the contract fixtures with a bounded Lua allocator and external cancellation in Node Workers. The Vite production Worker bundle builds; browser launch was blocked on this machine, so the browser CSP and host-isolation gate remains open. This directory is not imported by the app and runs only fixed fixtures in a scratch directory. It does not activate or save profiles.
+
+## Reproduce from the repository root
+
+With Node 24.22.1 and npm available:
+
+```sh
+scratch=$(mktemp -d)
+mkdir -p "$scratch/app/spike/lua-config" "$scratch/app/src/config" "$scratch/contracts/fixtures"
+cp app/spike/lua-config/*.mjs app/spike/lua-config/index.html "$scratch/app/spike/lua-config/"
+cp app/src/config/validate.ts "$scratch/app/src/config/"
+cp contracts/config-v1.schema.json "$scratch/contracts/"
+cp -R contracts/fixtures/config-v1 "$scratch/contracts/fixtures/"
+cd "$scratch"
+npm init -y
+npm pkg set type=module
+npm install --ignore-scripts --save-exact wasmoon@1.16.0 vite@8.3.8 playwright@1.65.1
+node -e "const fs=require('node:fs');const b64=fs.readFileSync(require.resolve('wasmoon/dist/glue.wasm')).toString('base64');fs.writeFileSync('app/spike/lua-config/wasm-data.mjs','export default '+JSON.stringify('data:application/octet-stream;base64,'+b64)+';')"
+node --test app/spike/lua-config/node-check.mjs
+node node_modules/vite/bin/vite.js build app/spike/lua-config
+node app/spike/lua-config/browser-check.mjs
+BLOCK_WASM=1 node app/spike/lua-config/browser-check.mjs
+```
+
+The browser test uses installed Chrome by default. To use Playwright's installed Chromium, prefix the last two commands with `BUNDLED_CHROMIUM=1` (also pass `BLOCK_WASM=1` for the negative control). Chromium's own sandbox stays enabled. The harness binds a temporary loopback HTTP server and exits after testing. No npm dependencies, lockfile, generated WASM artifact, or CSP changes land in the app.
+
+The tested npm lockfile reports Wasmoon's integrity as `sha512-FlRLb15WwAOz1A9OQDbf6oOKKSiefi5VK0ZRF2wgH9xk3o5SnU11tNPaOnQuAh1Ucr66cwwvVXaeVRaFdRBt5g==`; its Lua C API reports `504` (Lua 5.4).
+
+## Measured versus pending
+
+| Check | Result |
+| --- | --- |
+| Node real Worker | 27/27 fixtures passed. Cold Worker starts were 28–46 ms; ordinary evaluation plus Worker shutdown took 4–6 ms (24 cases). The loop ended at ~253 ms; the following fresh Worker succeeded. The allocator pressure fixture returned `memory_limit` in ~37 ms after readiness. |
+| Vite 8.3.8 production spike | Built. WASM is 271,581 bytes (110,854 bytes gzip); the generated Worker, including its inline WASM, is 477,251 bytes (183,294 bytes gzip). The entry chunk is 1,591 bytes and constructs no Worker until requested. Artifact sizes can vary with bundler dependencies. |
+| Chrome / packaged Chromium | Both aborted in `browserType.launch` before any assertions, including on an escalated command-runner retry with Chromium's own sandbox enabled. Chrome reported `SIGABRT`/`EPERM`; packaged Chromium also printed Mach bootstrap `Permission denied (1100)`. No browser-side pass is claimed. |
+
+## Design and limits
+
+- `evaluate.mjs` directly instantiates Wasmoon's exported `LuaGlobal` with tracked allocations. Its constructor does not register LuaEngine's JavaScript type extensions. Lua's base library is initialized for a trusted setup chunk only. The profile runs in a separate checked `_ENV` containing only `error` and a Lua-native `require` for one read-only platform context. No JS objects, host functions or arbitrary Wasmoon converters cross the Lua boundary. Text-only loading uses `luaL_loadbufferx` mode `t`.
+- The boundary reads one return value via Lua's raw stack/type APIs. It rejects multiple returns, metatables, non-string keys, cycles, and non-data types; reads exact UTF-8 bytes before applying Config v1; and never applies a profile. Initial limits: 64 KiB source and decoded JSON, depth 16, 256 table entries, and 16 MiB tracked **Lua allocator** memory. This is not a cap on WASM linear memory or the browser Worker process.
+- Each run creates and terminates a distinct Worker and VM; a 5 s initialization deadline is separate from the 250 ms evaluation deadline. Only the evaluator inside the Worker blocks. In the browser test the harness also checks the page heartbeat during the loop and that startup does not fetch the runtime until requested.
+- The artifact is served in the Worker bundle, with no CDN. The **Worker response only** allows `script-src 'self' 'wasm-unsafe-eval'` and `connect-src data:` for bootstrapping its inlined artifact; the page has `connect-src 'none'`. Neither policy grants JavaScript `'unsafe-eval'`. The positive browser run requires the Worker `fetch` control to be blocked at the CSP boundary; the negative run removes `'wasm-unsafe-eval'`. See [CSP3 WebAssembly controls](https://www.w3.org/TR/CSP3/#can-compile-wasm-bytes).
+
+Before exposing this to imported profiles, run both browser controls on the target browsers, verify the deployed Worker header behavior, and independently review the VM boundary. Local Node success and a bundle build do not prove browser CSP, containment of interpreter bugs, or a hard total-memory bound. If the gate fails, prefer a declarative Config v1 input while evaluating another runtime; do not broaden CSP or add app imports to force the spike through.

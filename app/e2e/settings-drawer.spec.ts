@@ -87,3 +87,27 @@ test('la forma de dibujar cables se elige por teclado y persiste al reabrir', as
   await expect(sheet.getByRole('radio', { name: 'Trazado de cables con dos clics' })).toBeChecked();
   await sheet.getByRole('button', { name: 'Listo' }).click();
 });
+
+test('el estilo cambia defaults pero no borra una elección explícita', async ({ page }) => {
+  await page.goto('/');
+  const open = async () => {
+    await page.getByRole('menuitem', { name: 'Ver' }).click();
+    await page.getByRole('menuitem', { name: 'Configuración…' }).click();
+    return page.getByRole('dialog');
+  };
+  let sheet = await open();
+  await sheet.getByRole('radio', { name: 'Cables normales' }).click();
+  await sheet.getByRole('button', { name: 'Listo' }).click();
+
+  await page.getByRole('menuitem', { name: 'Ver', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Neon' }).click();
+  sheet = await open();
+  await expect(sheet.getByRole('radio', { name: 'Cables normales' })).toBeChecked();
+  await expect(sheet.getByRole('radio', { name: 'Paneles de componentes verticales' })).toBeChecked();
+  await sheet.getByRole('button', { name: 'Listo' }).click();
+
+  await page.reload();
+  sheet = await open();
+  await expect(sheet.getByRole('radio', { name: 'Cables normales' })).toBeChecked();
+  await expect(sheet.getByRole('radio', { name: 'Paneles de componentes verticales' })).toBeChecked();
+});

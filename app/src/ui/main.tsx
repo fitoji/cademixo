@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
 import { applyAppearance, readMode, readStyle } from './appearance.ts';
+import { getBrowserConfig } from '../config/browser.ts';
 import type { Engine, ManagedExecutorFactory } from '../engine/index.ts';
 import '../index.css';
 import './diagram.css';
@@ -24,6 +25,9 @@ declare global {
 
 // Antes del primer render: sin esto el arranque pinta el tema de día y salta.
 applyAppearance(readMode(), readStyle());
+
+// Hydrate/migrate before React reads the external store.
+getBrowserConfig();
 
 const executor = import.meta.env.DEV ? window.__engineExecutor : undefined;
 const managed = import.meta.env.DEV ? window.__engineManaged : undefined;

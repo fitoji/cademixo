@@ -13,8 +13,10 @@
  * romper la aplicación.
  */
 
+import { STYLE_SETTINGS, type Style } from '../config/resolve.ts';
+
 export type Mode = 'dark' | 'light';
-export type StyleMode = 'clasico' | 'moderno' | 'neon' | 'clara';
+export type StyleMode = Style;
 
 export const MODE_KEY = 'simuelectro:mode';
 export const STYLE_KEY = 'simuelectro:estilo';
@@ -65,19 +67,16 @@ export function persistStyle(style: StyleMode): void {
  * como el CADe_SIMU original; moderno y neon la llevan al costado.
  */
 export function panelesForStyle(style: StyleMode): 'horizontal' | 'vertical' {
-  return style === 'clasico' ? 'horizontal' : 'vertical';
+  return STYLE_SETTINGS[style].paneles;
 }
 
 /**
  * Grosor de cable natural de cada estilo: el clásico imita el pelo de CADe_SIMU,
  * el moderno usa el trazo legible y Neon va grueso. Mismo contrato que la
- * paleta: se aplica al entrar y al cambiar de estilo, y el ajuste manual de
- * Configuración manda hasta el próximo cambio de estilo.
+ * paleta: funciona como valor base debajo de las preferencias explícitas.
  */
 export function wireWidthForStyle(style: StyleMode): 'fino' | 'normal' | 'grueso' {
-  if (style === 'clasico') return 'fino';
-  if (style === 'neon') return 'grueso';
-  return 'normal';
+  return STYLE_SETTINGS[style].wireWidth;
 }
 
 /**

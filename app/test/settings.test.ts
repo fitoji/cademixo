@@ -4,6 +4,7 @@
  */
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
+import { CONFIG_STORAGE_KEY } from '../src/config/preference-storage.ts';
 
 import {
   DEFAULT_SETTINGS,
@@ -432,17 +433,18 @@ test('setSettings persiste el objeto mezclado bajo la clave y no escribe si nada
       controlesFijados: false,
       conexionesInspector: false,
     });
-    assert.equal(store.get(SETTINGS_KEY), serializeSettings(getSettings()));
+    assert.deepEqual(JSON.parse(store.get(CONFIG_STORAGE_KEY)!).ui.settings, getSettings());
+    assert.equal(store.has(SETTINGS_KEY), false);
 
     setSettings({ pinSize: 'grande' });
     assert.equal(escrituras, 1);
-    assert.equal(store.get(SETTINGS_KEY), serializeSettings(getSettings()));
+    assert.deepEqual(JSON.parse(store.get(CONFIG_STORAGE_KEY)!).ui.settings, getSettings());
 
     // Cambiar sólo la orientación no es un cambio nulo: se persiste.
     setSettings({ paneles: 'vertical' });
     assert.equal(escrituras, 2);
     assert.equal(getSettings().paneles, 'vertical');
-    assert.equal(store.get(SETTINGS_KEY), serializeSettings(getSettings()));
+    assert.deepEqual(JSON.parse(store.get(CONFIG_STORAGE_KEY)!).ui.settings, getSettings());
   } finally {
     if (original) Object.defineProperty(globalThis, 'localStorage', original);
     else delete (globalThis as { localStorage?: unknown }).localStorage;

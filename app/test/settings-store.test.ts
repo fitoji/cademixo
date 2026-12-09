@@ -7,12 +7,12 @@
  */
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
+import { CONFIG_STORAGE_KEY } from '../src/config/preference-storage.ts';
 
 import {
   DEFAULT_SETTINGS,
   SETTINGS_KEY,
   getSettings,
-  serializeSettings,
   setSettings,
   subscribeSettings,
   type Settings,
@@ -78,11 +78,12 @@ test('cambiar cualquier campo del store avisa, cambia y persiste', () => {
 
       assert.equal(avisos, 1, `${String(key)} no avisó a los suscriptores`);
       assert.notEqual(getSettings()[key], DEFAULT_SETTINGS[key], `${String(key)} no cambió en el store`);
-      assert.equal(
-        store.get(SETTINGS_KEY),
-        serializeSettings(getSettings()),
+      assert.deepEqual(
+        JSON.parse(store.get(CONFIG_STORAGE_KEY)!).ui.settings,
+        getSettings(),
         `${String(key)} no se persistió`,
       );
+      assert.equal(store.has(SETTINGS_KEY), false);
     }
   } finally {
     restaurar();

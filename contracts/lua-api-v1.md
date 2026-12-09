@@ -16,7 +16,11 @@ return { version = 1, settings = { sonidosInterfaz = false }, shortcuts = { simu
 
 Resolve per key, lowest to highest: [base defaults and selected style defaults](config-defaults.json) → validated Lua → explicit UI override → temporary session. A style change must not replace an explicit `paneles` or `wireWidth` value. Editor-specific and component shortcuts do not enter this contract.
 
-Legacy snapshots cannot tell defaults from user choices. The later migration must preserve and back up the effective preferences, then offer a deliberate choice between keeping them as overrides or adopting Lua. Make migration idempotent. Persist Lua source separately from UI overrides; never rewrite it from the GUI. A failed candidate must leave the last valid snapshot intact.
+Legacy snapshots cannot tell defaults from user choices. Keep all valid stored settings, even those equal to a default, and leave the old keys untouched. The initial browser migration puts both raw strings, the normalized legacy layer, and the explicit overrides into one versioned `simuelectro:config` record. Reading this record again does not migrate or overwrite the backup. The old shortcut reader retains catalog-order fallbacks; migration changes only bindings rejected by the stricter physical-key policy (reserved or duplicates), without dropping other preferences or raw data.
+
+The store requires a deliberate `keep` or `adopt` choice when first applying a validated profile over legacy values. `keep` places those values above the profile, `adopt` stops using them without deleting the backup. New explicit UI overrides survive either choice; clearing one reveals the lower active layer, and disabling the profile is a separate operation. The user-facing controls come later.
+
+Both preference facades read one immutable effective snapshot. Invalid updates leave it unchanged. An unavailable or failed storage write is reported as `memory-only`; the coherent new snapshot is available this session, while the durable value stays unchanged. Corrupt or unknown-version records are not overwritten. Temporary session overrides are not persisted. Source text and draft handling are out of scope here; persist source separately from UI overrides and never rewrite it from the GUI.
 
 ## Runtime requirements, not implemented here
 

@@ -279,17 +279,15 @@ import { SaveAsDialog } from './SaveAsDialog.tsx';
 import { RecoveryDialog } from './RecoveryDialog.tsx';
 import { getScope, setScope, subscribeScope } from '../symbols/scope.ts';
 import { resolveSymbol } from '../symbols/library.ts';
-import { getSettings, setSettings, subscribeSettings, wireStroke } from './settings.ts';
+import { getSettings, setSettings, setStyleDefaults, subscribeSettings, wireStroke } from './settings.ts';
 import {
   applyAppearance,
   gridForStyle,
-  panelesForStyle,
   parseStyle,
   persistMode,
   persistStyle,
   readMode,
   readStyle,
-  wireWidthForStyle,
   type Mode,
   type StyleMode,
 } from './appearance.ts';
@@ -819,17 +817,10 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     persistStyle(styleMode);
   }, [mode, styleMode]);
 
-  // Cada estilo carga su paleta en la orientación natural y su grosor de cable:
-  // clásico imita el plano de obra de CADe_SIMU (paleta arriba, cable fino),
-  // moderno usa la columna lateral con trazo legible y Neon dibuja grueso. Se
-  // aplica al entrar y al cambiar de estilo; el ajuste manual de Configuración
-  // manda hasta el próximo cambio de estilo. La grilla sigue la misma regla:
-  // clásico, moderno y Neon entran con grilla, Clara entra sin ella.
+  // El estilo cambia los defaults, nunca las preferencias explícitas. La
+  // grilla sigue siendo una preferencia del lienzo fuera de Config v1.
   useEffect(() => {
-    setSettings({
-      paneles: panelesForStyle(styleMode),
-      wireWidth: wireWidthForStyle(styleMode),
-    });
+    setStyleDefaults(styleMode);
     setShowGrid(gridForStyle(styleMode));
   }, [styleMode]);
 

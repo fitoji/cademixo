@@ -1,7 +1,7 @@
 /**
  * Ajustes de apariencia del simulador.
  *
- * Once preferencias: cómo se dibuja el esquema y cómo se comporta la paleta —el
+ * Trece preferencias: cómo se dibuja el esquema y cómo se comporta la paleta —el
  * tamaño de los bornes, el grosor de los cables, la forma de trazar un cable, la
  * orientación de los paneles de componentes y el auto cierre—, qué suena
  * (`sonidosInterfaz`, `sonidosSimulacion`, S7), con su mute maestro
@@ -20,7 +20,10 @@
  * valores por defecto sin romper la aplicación.
  */
 
-import { CABLE_HANDLINGS, type CableHandling } from '../editor/wiring/cable-move.ts';
+import { getBrowserConfig, subscribeConfigView } from '../config/browser.ts';
+import { legacySettings, SETTINGS_KEY } from '../config/preference-storage.ts';
+import { BASE_SETTINGS, type Style } from '../config/resolve.ts';
+import type { CableHandling } from '../editor/wiring/cable-move.ts';
 
 export type PinSize = 'chico' | 'normal' | 'grande';
 export type WireWidth = 'fino' | 'normal' | 'grueso';
@@ -84,105 +87,12 @@ export type Settings = {
   wireDraw: WireDraw;
 };
 
-/**
- * Defaults con los tres canales sonando de entrada (S7, S10): interfaz,
- * simulación y motor. El mute maestro arranca apagado, así que silenciar sigue
- * siendo una decisión del usuario, y cada interruptor conserva su preferencia.
- * Los defaults son globales: moderno y clásico comparten el mismo store.
- */
-export const DEFAULT_SETTINGS: Settings = {
-  pinSize: 'normal',
-  // El estilo manda: clásico (el de arranque) dibuja el cable fino. La raíz
-  // aplica `wireWidthForStyle` al entrar y en cada cambio de estilo.
-  wireWidth: 'fino',
-  paneles: 'horizontal',
-  autoCierre: false,
-  registroSimulacion: false,
-  controlesFijados: false,
-  conexionesInspector: false,
-  sonidosInterfaz: true,
-  sonidosSimulacion: true,
-  silenciado: false,
-  sonidoMotor: true,
-  cableHandling: 'actual',
-  wireDraw: 'clics',
-};
-
-export const SETTINGS_KEY = 'simuelectro:ajustes';
-
-const PIN_SIZES: readonly PinSize[] = ['chico', 'normal', 'grande'];
-const WIRE_WIDTHS: readonly WireWidth[] = ['fino', 'normal', 'grueso'];
-const PANELES: readonly Paneles[] = ['horizontal', 'vertical'];
-const WIRE_DRAWS: readonly WireDraw[] = ['clics', 'arrastre'];
-
-function isPinSize(value: unknown): value is PinSize {
-  return typeof value === 'string' && (PIN_SIZES as readonly string[]).includes(value);
-}
-
-function isWireWidth(value: unknown): value is WireWidth {
-  return typeof value === 'string' && (WIRE_WIDTHS as readonly string[]).includes(value);
-}
-
-function isPaneles(value: unknown): value is Paneles {
-  return typeof value === 'string' && (PANELES as readonly string[]).includes(value);
-}
-
-function isCableHandling(value: unknown): value is CableHandling {
-  return typeof value === 'string' && (CABLE_HANDLINGS as readonly string[]).includes(value);
-}
-
-function isWireDraw(value: unknown): value is WireDraw {
-  return typeof value === 'string' && (WIRE_DRAWS as readonly string[]).includes(value);
-}
+export const DEFAULT_SETTINGS: Settings = BASE_SETTINGS;
+export { SETTINGS_KEY };
 
 /** Lee un objeto de ajustes tolerando basura: campo inválido, default del campo. */
 export function parseSettings(raw: string | null): Settings {
-  if (!raw) return { ...DEFAULT_SETTINGS };
-  let data: unknown;
-  try {
-    data = JSON.parse(raw);
-  } catch {
-    return { ...DEFAULT_SETTINGS };
-  }
-  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
-    return { ...DEFAULT_SETTINGS };
-  }
-  const record = data as Record<string, unknown>;
-  return {
-    pinSize: isPinSize(record.pinSize) ? record.pinSize : DEFAULT_SETTINGS.pinSize,
-    wireWidth: isWireWidth(record.wireWidth) ? record.wireWidth : DEFAULT_SETTINGS.wireWidth,
-    paneles: isPaneles(record.paneles) ? record.paneles : DEFAULT_SETTINGS.paneles,
-    autoCierre:
-      typeof record.autoCierre === 'boolean' ? record.autoCierre : DEFAULT_SETTINGS.autoCierre,
-    registroSimulacion:
-      typeof record.registroSimulacion === 'boolean'
-        ? record.registroSimulacion
-        : DEFAULT_SETTINGS.registroSimulacion,
-    controlesFijados:
-      typeof record.controlesFijados === 'boolean'
-        ? record.controlesFijados
-        : DEFAULT_SETTINGS.controlesFijados,
-    conexionesInspector:
-      typeof record.conexionesInspector === 'boolean'
-        ? record.conexionesInspector
-        : DEFAULT_SETTINGS.conexionesInspector,
-    sonidosInterfaz:
-      typeof record.sonidosInterfaz === 'boolean'
-        ? record.sonidosInterfaz
-        : DEFAULT_SETTINGS.sonidosInterfaz,
-    sonidosSimulacion:
-      typeof record.sonidosSimulacion === 'boolean'
-        ? record.sonidosSimulacion
-        : DEFAULT_SETTINGS.sonidosSimulacion,
-    silenciado:
-      typeof record.silenciado === 'boolean' ? record.silenciado : DEFAULT_SETTINGS.silenciado,
-    sonidoMotor:
-      typeof record.sonidoMotor === 'boolean' ? record.sonidoMotor : DEFAULT_SETTINGS.sonidoMotor,
-    cableHandling: isCableHandling(record.cableHandling)
-      ? record.cableHandling
-      : DEFAULT_SETTINGS.cableHandling,
-    wireDraw: isWireDraw(record.wireDraw) ? record.wireDraw : DEFAULT_SETTINGS.wireDraw,
-  };
+  return { ...DEFAULT_SETTINGS, ...legacySettings(raw) };
 }
 
 export function serializeSettings(settings: Settings): string {
@@ -203,54 +113,21 @@ export function serializeSettings(settings: Settings): string {
   });
 }
 
-const listeners = new Set<() => void>();
-
-function read(): Settings {
-  try {
-    return parseSettings(localStorage.getItem(SETTINGS_KEY));
-  } catch {
-    // Sin storage (SSR, modo privado, tests): solo los defaults.
-    return { ...DEFAULT_SETTINGS };
-  }
-}
-
-let current: Settings = read();
-
 export function getSettings(): Settings {
-  return current;
+  return getBrowserConfig().getSnapshot().settings;
 }
 
-/**
- * Campos del store, derivados de los defaults: un campo nuevo entra solo en la
- * comparación de abajo. La lista escrita a mano que había antes dejaba afuera
- * cualquier campo agregado después, y su cambio se descartaba en silencio.
- */
-const CAMPOS = Object.keys(DEFAULT_SETTINGS) as Array<keyof Settings>;
-
-function mismosAjustes(a: Settings, b: Settings): boolean {
-  return CAMPOS.every((key) => a[key] === b[key]);
-}
-
-/** Mezcla un cambio parcial, lo persiste y avisa; sin cambios reales no hace nada. */
+/** Cambios explícitos de Configuración: por encima de los defaults del tema. */
 export function setSettings(patch: Partial<Settings>): void {
-  const next: Settings = { ...current, ...patch };
-  if (mismosAjustes(current, next)) {
-    return;
-  }
-  current = next;
-  try {
-    localStorage.setItem(SETTINGS_KEY, serializeSettings(next));
-  } catch {
-    // Sin storage: la elección vale sólo para esta sesión.
-  }
-  for (const listener of listeners) listener();
+  getBrowserConfig().patchUi({ settings: patch });
+}
+
+export function setStyleDefaults(style: Style): void {
+  getBrowserConfig().setStyle(style);
 }
 
 export function subscribeSettings(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  return subscribeConfigView('settings', listener);
 }
 
 /** Radio de los puntos de borne del glifo del símbolo. */
