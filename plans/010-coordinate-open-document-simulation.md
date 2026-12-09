@@ -4,7 +4,7 @@
 
 | Status | Priority | Effort / risk | Depends on | Planned against |
 |---|---|---|---|---|
-| IN PROGRESS — Cuts 1–2 implemented locally; Cut 3 pending; Cut 4 blocked (D1 executed 2026-12-09, policy under revision) | P1 | L / high (document ownership, save integrity, async simulation) | 008/009 engine/session; preserve delivered 011 panels | Closure checked against `bfc1c42`; original plan against `a163641` |
+| IN PROGRESS — Cuts 1–3 implemented locally (Cut 3 unit gate 82/82 green; e2e pending); Cut 4 blocked (D1 executed 2026-12-09, policy under revision) | P1 | L / high (document ownership, save integrity, async simulation) | 008/009 engine/session; preserve delivered 011 panels | Closure checked against `bfc1c42`; original plan against `a163641` |
 
 ## Closure handoff
 
@@ -17,7 +17,7 @@ Start the remaining **active-document simulation** work now. Run the **Windows D
 | 010-C — Close D1 on Windows | **Executed 2026-12-09** (CADe_SIMU 1.0.0.1, Windows). All three runs discriminate; results, hashes and named captures are in the D1 evidence index. Outcome: Cut 4 stays blocked — see §D1 gate result. | Named captures for every state, including the clean negative control and the dedicated direct-action pair. |
 | 010-D — Deliver Cut 4 | Executor, **after 010-B and 010-C pass**: first implement the all-or-none coordinator with independent sessions; then deliver the explicit mode and the verified operator-action behavior. Keep the incomplete mode unavailable to users between units. | From the real App, switch between two running documents, inspect their independent results, verify the confirmed shared action, then stop both once. Named startup or runtime failure leaves no invisible partial run. |
 
-**Why Cut 3 is still open:** tabs, sheet navigation, and save ownership are present in `bfc1c42`, but `App.tsx` still creates one `SimulationSession` over one `networkRef` and blocks document transfers during a run. Being able to start simulation in the selected tab is not the same as a run owned by that document while viewing another. Preserve unrelated Plan 012 changes in the working tree; verify against a clean agreed target, not a mixed checkout.
+**Cut 3 status:** implemented in `ce4ff02` — each document gets its own run state and session/network provider from an owner-keyed factory; **Simular documento** runs the selected document, browsing another tab leaves the run with its owner, one Stop stops that run, and stale successful or failed replies are rejected. The focused unit gate passed 82/82 (document-simulation, sheets, simulation-session, recovery, events, pinned-controls, component-connection-rows); the focused browser/e2e gate remains to be run. Preserve unrelated Plan 012 changes in the working tree; verify against a clean agreed target, not a mixed checkout.
 
 ### Windows D1 run sheet
 
