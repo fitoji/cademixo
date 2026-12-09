@@ -220,7 +220,7 @@ Do:
 - Do nombrar las acciones con palabras en los menús, con el atajo en mono a la derecha, y sacar ese atajo de `useShortcutHint` sobre la misma tecla que registra el atajo: el registro de ui-sdk imprime ⌘ en Apple y Ctrl en el resto.
 - Do dejar el foco visible con borde de anillo más halo de 3px, en ambos temas.
 - Do cambiar de estilo sin cambiar el significado del esquema: la tinta del dibujo, el archivo y el round-trip no dependen del mundo visual.
-- Do iluminar sólo lo que dice algo —foco, pulsado, pestaña activa, corrida— y dejar las superficies en reposo mate.
+- Do iluminar sólo lo que dice algo —foco, pulsado, pestaña activa, corrida, la acción primaria— y dejar las superficies en reposo mate. El color de identidad del estilo va en rótulos y filos, no en halos.
 - Don't usar los colores de fase (`--phase-*`) en el chrome ni duplicarlos con otro nombre: el cian, el magenta y el ámbar ya significan L1, L2 y L3 dentro del plano.
 - Don't animar sombras ni filtros, ni dejar una animación infinita en el chrome. Una animación sin su par `prefers-reduced-motion` es un defecto, no un detalle.
 
@@ -267,6 +267,13 @@ Reglas de movimiento del estilo, verificadas por
 - las sombras no se animan: aparecen y desaparecen con el estado;
 - ninguna animación del chrome es infinita;
 - toda animación declara su par `prefers-reduced-motion: reduce` en el mismo archivo.
+
+La presencia en reposo también es del estilo: el encabezado lleva un lavado
+tenue de `--primary`, los rótulos de panel y los títulos de sección de la paleta
+van en cian —el grupo abierto, a plena intensidad—, las zonas del chrome se
+separan con un filo de 1px encendido, la acción primaria vive iluminada y el
+dock respira despacio. Con `prefers-reduced-motion` el halo del dock queda
+encendido y quieto, pero nunca apagado.
 
 El lienzo no gana efectos propios: la selección se sigue leyendo en el grosor del
 trazo —ahora con una transición corta— y el movimiento de los conductores

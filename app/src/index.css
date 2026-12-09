@@ -567,6 +567,21 @@
       background: var(--secondary);
       color: var(--primary);
     }
+
+    /*
+     * Halo del dock: un pseudo con la sombra ya pintada y sólo la opacidad
+     * animada, para que el navegador no repinte sombras en cada cuadro.
+     */
+    .canvas-command-dock[data-layout='radial']::before {
+      position: absolute;
+      inset: -2px;
+      border-radius: inherit;
+      box-shadow: 0 0 22px 2px color-mix(in oklab, var(--primary) 34%, transparent);
+      content: '';
+      opacity: 0.5;
+      pointer-events: none;
+      animation: neon-breathe 3.6s ease-in-out infinite;
+    }
   }
 }
 
@@ -599,6 +614,12 @@
   }
 }
 
+@keyframes neon-breathe {
+  50% {
+    opacity: 0.88;
+  }
+}
+
 /* Marca de corrida: entra una vez cuando aparece, no late mientras dura. */
 :root.neon [role='status'][data-run-document] {
   animation: neon-arrive var(--neon-arrive) var(--neon-ease);
@@ -610,9 +631,17 @@
  * `[data-slot='button']` dejaría afuera a casi todo el chrome del encabezado.
  */
 
-/* Botón primario: es el único control del chrome con relleno sólido. */
-:root.neon [data-size][data-variant='default']:hover:not(:disabled) {
+/*
+ * Botón primario: es el único control del chrome con relleno sólido, así que
+ * lleva una luz tenue permanente —no es adorno, es "esta es la acción"— y sube
+ * un nivel al pasar el puntero.
+ */
+:root.neon [data-size][data-variant='default'] {
   box-shadow: var(--neon-glow-sm);
+}
+
+:root.neon [data-size][data-variant='default']:hover:not(:disabled) {
+  box-shadow: var(--neon-glow-md);
 }
 
 /*
@@ -635,8 +664,39 @@
  * perdería.
  */
 :root.neon .document-tab:has(> [aria-selected='true']) {
-  border-color: color-mix(in oklab, var(--primary) 55%, var(--border));
-  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary) 55%, transparent);
+  border-color: color-mix(in oklab, var(--primary) 70%, var(--border));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--primary) 65%, transparent),
+    inset 0 0 10px -4px var(--primary);
+}
+
+/*
+ * Filo de luz en las zonas del chrome: 1px encendido donde el diseño ya ponía
+ * un borde. No agrega sombras ni movimiento; sólo dice dónde termina cada zona.
+ */
+:root.neon header {
+  background: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--primary) 9%, var(--card)),
+    var(--card) 72%
+  );
+  box-shadow:
+    var(--elev-down),
+    inset 0 -1px 0 color-mix(in oklab, var(--primary) 48%, transparent);
+}
+
+:root.neon [data-slot='resizable-panel'][id='paleta'] {
+  box-shadow: inset -1px 0 0 color-mix(in oklab, var(--primary) 32%, transparent);
+}
+
+:root.neon aside {
+  box-shadow: inset 1px 0 0 color-mix(in oklab, var(--primary) 32%, transparent);
+}
+
+/* Rótulos de panel: el cian del estilo, no el gris del resto de los temas. */
+:root.neon [data-panel-head] {
+  color: color-mix(in oklab, var(--primary) 70%, var(--foreground));
+  text-shadow: 0 0 12px color-mix(in oklab, var(--primary) 35%, transparent);
 }
 
 /* Diálogos: borde encendido; la apertura sigue siendo de tw-animate-css. */
@@ -651,8 +711,27 @@
   background: color-mix(in oklab, var(--primary) 10%, transparent);
 }
 
+/*
+ * Los encabezados de sección llevan el cian del estilo. El que está abierto va
+ * a plena intensidad: así el color también dice qué grupo se está mirando.
+ */
+:root.neon [data-palette] [data-slot='accordion-trigger'] {
+  color: color-mix(in oklab, var(--primary) 72%, var(--foreground));
+}
+
+:root.neon [data-palette] [data-slot='accordion-trigger'][aria-expanded='true'] {
+  background: color-mix(in oklab, var(--primary) 8%, transparent);
+  color: var(--primary);
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root.neon [role='status'][data-run-document] {
+    animation: none;
+  }
+
+  /* El halo del dock queda encendido y quieto. */
+  .canvas-command-dock[data-layout='radial']::before {
+    opacity: 0.65;
     animation: none;
   }
 }

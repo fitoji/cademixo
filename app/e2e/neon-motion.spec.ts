@@ -16,11 +16,15 @@ test('Neon: el botón primario enciende el halo al pasar el puntero', async ({ p
   const primary = page.getByRole('button', { name: 'Guardar', exact: true });
   await expect(primary).toHaveAttribute('data-variant', 'default');
 
-  await expect.poll(() => primary.evaluate((el) => getComputedStyle(el).boxShadow)).toBe('none');
+  // La acción principal lleva luz permanente: no está apagada en reposo.
+  const rest = await primary.evaluate((el) => getComputedStyle(el).boxShadow);
+  expect(rest).not.toBe('none');
+
+  // Al pasar el puntero sube un nivel, así que el valor cambia.
   await primary.hover();
   await expect
     .poll(() => primary.evaluate((el) => getComputedStyle(el).boxShadow))
-    .not.toBe('none');
+    .not.toBe(rest);
 });
 
 test('Neon: el botón Simular ilumina mientras la corrida está activa', async ({ page }) => {

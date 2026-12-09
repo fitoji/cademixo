@@ -178,6 +178,18 @@ Failures observed while verifying, none caused by this plan:
 
 The decision gate stayed closed: no configurable intensity was added, so `prefers-reduced-motion` remains the only intensity control.
 
+### Presence pass
+
+The first delivery was correct and invisible: every effect hung off interaction, so the resting screen looked like the previous Neon. A second pass raised the resting presence without touching the drawing:
+
+- primary action always lit (`--neon-glow-sm` at rest, `--neon-glow-md` on hover);
+- active tab keeps a primary border plus a 1px inset ring and a soft inner glow;
+- header gains a top wash of `--primary` and a lit bottom edge; the palette panel and the Inspector separators become 1px primary edges;
+- `[data-panel-head]` and the palette's accordion triggers go cyan, full primary for the open group;
+- the radial dock gets a breathing halo: an `opacity` animation on a pseudo-element that already carries the shadow, stopped under `prefers-reduced-motion` (the halo stays lit and still).
+
+Re-verified after the pass: `neon-motion-css.test.ts` 5/5 (the new `neon-breathe` keyframes animate only `opacity` and carry their reduce override), focused unit 34/34, `pnpm test:e2e e2e/neon-motion.spec.ts` 5/5, `pnpm build` exit 0.
+
 ## Stop / done
 
 **Stop** on any rule that needs a `.tsx` change; any effect that cannot be neutralized under reduce; any new `filter` or animated shadow on the canvas; a Neon contrast pair below 4.5:1 text or 3:1 focus; a CSS-contract test that has to be weakened to pass; a paint cost that grows with component count.
