@@ -17,6 +17,7 @@ Generated from the read-only Electro-Simulador audit on 2026-11-21. Execute in o
 | [010](010-coordinate-open-document-simulation.md) | Open independent CAD documents and navigate their sheets | P1 | L | 008; 009; preserve 011 behavior | TODO |
 | [011](011-optional-simulation-panels.md) | Add optional simulation panels to the active schematic | P2 | L | 008; 009 (independent of 010) | DONE |
 | [012](012-add-sheet-to-active-document.md) | Add a sheet to the active CAD document | P2 | M | 010 Cuts 1–2 only | DONE (safe subset: one canonical title appended after a verified terminal title; wide-file/CADe gate still open) |
+| [013](013-neon-theme-motion.md) | Add state-driven lighting and motion to the Neon chrome | P3 | M | 011 (delivered panels must keep working) | DONE (CSS-only lighting; configurable intensity left as a decision gate) |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJECTED (with one-line rationale).
 
@@ -26,6 +27,7 @@ Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJE
 - 003 uses the browser harness from 001 to measure preview latency on a real fixture. It must not optimize if the baseline does not show a user-visible problem.
 - 010 can start with document tabs, sheet navigation, safe close/save, and active-document simulation. All-documents mode and operator input sharing remain gated on controlled Windows D1 evidence; H1/H2 do not block those first cuts.
 - 012 shipped its safe subset: one blank page appended to documents whose last record is already a title block; documents with records after their last title (most CADe-written files) are rejected with a visible reason. The wider-file strategy and the CADe_SIMU V4 compatibility gate remain open before general page creation.
+- 013 shipped as CSS-only lighting over selectors that already existed: `index.css`, `diagram.css`, `DESIGN.md`, contrast coverage for OKLCH and one motion-contract test, with no `.tsx` change. Its first fix closed an existing gap: `.mark` pulsed forever with no reduced-motion override. A configurable intensity remains a decision gate with a config-contract price.
 
 ## Findings considered and rejected
 
