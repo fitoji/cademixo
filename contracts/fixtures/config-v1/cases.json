@@ -1,0 +1,92 @@
+[
+  {
+    "name": "partial patch with an explicit false",
+    "source": "basic.lua",
+    "platform": "web",
+    "dto": { "version": 1, "settings": { "sonidosInterfaz": false, "wireWidth": "grueso" }, "shortcuts": { "simulate": "shift+space" } },
+    "expected": { "ok": true, "config": { "version": 1, "settings": { "sonidosInterfaz": false, "wireWidth": "grueso" }, "shortcuts": { "simulate": "shift+space" } } }
+  },
+  {
+    "name": "empty maps",
+    "source": "empty.lua",
+    "platform": "web",
+    "dto": { "version": 1, "settings": {}, "shortcuts": {} },
+    "expected": { "ok": true, "config": { "version": 1, "settings": {}, "shortcuts": {} } }
+  },
+  {
+    "name": "absent maps",
+    "dto": { "version": 1 },
+    "expected": { "ok": true, "config": { "version": 1 } }
+  },
+  {
+    "name": "dynamic profile on web",
+    "source": "dynamic.lua",
+    "platform": "web",
+    "dto": { "version": 1, "settings": { "registroSimulacion": false } },
+    "expected": { "ok": true, "config": { "version": 1, "settings": { "registroSimulacion": false } } }
+  },
+  {
+    "name": "dynamic profile on native",
+    "source": "dynamic.lua",
+    "platform": "native",
+    "dto": { "version": 1, "settings": { "registroSimulacion": true } },
+    "expected": { "ok": true, "config": { "version": 1, "settings": { "registroSimulacion": true } } }
+  },
+  {
+    "name": "unknown version",
+    "dto": { "version": 999 },
+    "expected": { "ok": false, "diagnostics": [{ "code": "unsupported_version", "path": "/version" }] }
+  },
+  {
+    "name": "missing version",
+    "dto": {},
+    "expected": { "ok": false, "diagnostics": [{ "code": "missing_version", "path": "/version" }] }
+  },
+  {
+    "name": "version without numeric type",
+    "dto": { "version": "1" },
+    "expected": { "ok": false, "diagnostics": [{ "code": "invalid_type", "path": "/version" }] }
+  },
+  {
+    "name": "unexpected root key",
+    "dto": { "version": 1, "anything": true },
+    "expected": { "ok": false, "diagnostics": [{ "code": "unknown_key", "path": "/anything" }] }
+  },
+  {
+    "name": "prototype key",
+    "dto": { "version": 1, "settings": { "__proto__": true } },
+    "expected": { "ok": false, "diagnostics": [{ "code": "unknown_key", "path": "/settings/__proto__" }] }
+  },
+  {
+    "name": "constructor key",
+    "dto": { "version": 1, "shortcuts": { "constructor": "r" } },
+    "expected": { "ok": false, "diagnostics": [{ "code": "unknown_key", "path": "/shortcuts/constructor" }] }
+  },
+  {
+    "name": "string is not a boolean",
+    "source": "invalid.lua",
+    "platform": "web",
+    "dto": { "version": 1, "settings": { "sonidosInterfaz": "false" } },
+    "expected": { "ok": false, "diagnostics": [{ "code": "invalid_type", "path": "/settings/sonidosInterfaz" }] }
+  },
+  {
+    "name": "unknown enum member",
+    "dto": { "version": 1, "settings": { "wireWidth": "automatic" } },
+    "expected": { "ok": false, "diagnostics": [{ "code": "invalid_value", "path": "/settings/wireWidth" }] }
+  },
+  {
+    "name": "array is not a map",
+    "dto": { "version": 1, "settings": [] },
+    "expected": { "ok": false, "diagnostics": [{ "code": "invalid_type", "path": "/settings" }] }
+  },
+  {
+    "name": "unknown shortcut action",
+    "dto": { "version": 1, "shortcuts": { "escape": "escape" } },
+    "expected": { "ok": false, "diagnostics": [{ "code": "unknown_key", "path": "/shortcuts/escape" }] }
+  },
+  {
+    "name": "empty shortcut value",
+    "dto": { "version": 1, "shortcuts": { "save": "" } },
+    "expected": { "ok": false, "diagnostics": [{ "code": "invalid_value", "path": "/shortcuts/save" }] }
+  }
+]

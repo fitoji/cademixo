@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "cadeMixo Config v1 decoded patch",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version"],
+  "$defs": {
+    "shortcut": { "type": "string", "minLength": 1, "maxLength": 64 }
+  },
+  "properties": {
+    "version": { "const": 1 },
+    "settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pinSize": { "enum": ["chico", "normal", "grande"] },
+        "wireWidth": { "enum": ["fino", "normal", "grueso"] },
+        "paneles": { "enum": ["horizontal", "vertical"] },
+        "autoCierre": { "type": "boolean" },
+        "registroSimulacion": { "type": "boolean" },
+        "controlesFijados": { "type": "boolean" },
+        "conexionesInspector": { "type": "boolean" },
+        "sonidosInterfaz": { "type": "boolean" },
+        "sonidosSimulacion": { "type": "boolean" },
+        "silenciado": { "type": "boolean" },
+        "sonidoMotor": { "type": "boolean" },
+        "cableHandling": { "enum": ["actual", "ortogonal"] },
+        "wireDraw": { "enum": ["clics", "arrastre"] }
+      }
+    },
+    "shortcuts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "save": { "$ref": "#/$defs/shortcut" },
+        "saveAs": { "$ref": "#/$defs/shortcut" },
+        "undo": { "$ref": "#/$defs/shortcut" },
+        "redo": { "$ref": "#/$defs/shortcut" },
+        "copy": { "$ref": "#/$defs/shortcut" },
+        "paste": { "$ref": "#/$defs/shortcut" },
+        "fit": { "$ref": "#/$defs/shortcut" },
+        "delete": { "$ref": "#/$defs/shortcut" },
+        "backspace": { "$ref": "#/$defs/shortcut" },
+        "rotateRight": { "$ref": "#/$defs/shortcut" },
+        "rotateLeft": { "$ref": "#/$defs/shortcut" },
+        "simulate": { "$ref": "#/$defs/shortcut" }
+      }
+    }
+  }
+}

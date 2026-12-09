@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "settings": {
+    "pinSize": "normal",
+    "wireWidth": "fino",
+    "paneles": "horizontal",
+    "autoCierre": false,
+    "registroSimulacion": false,
+    "controlesFijados": false,
+    "conexionesInspector": false,
+    "sonidosInterfaz": true,
+    "sonidosSimulacion": true,
+    "silenciado": false,
+    "sonidoMotor": true,
+    "cableHandling": "actual",
+    "wireDraw": "clics"
+  },
+  "shortcuts": {
+    "save": "mod+s",
+    "saveAs": "mod+shift+s",
+    "undo": "mod+z",
+    "redo": "mod+shift+z",
+    "copy": "mod+c",
+    "paste": "mod+v",
+    "fit": "mod+0",
+    "delete": "delete",
+    "backspace": "backspace",
+    "rotateRight": "r",
+    "rotateLeft": "shift+r",
+    "simulate": "space"
+  },
+  "styleSettings": {
+    "clasico": { "paneles": "horizontal", "wireWidth": "fino" },
+    "moderno": { "paneles": "vertical", "wireWidth": "normal" },
+    "neon": { "paneles": "vertical", "wireWidth": "grueso" },
+    "clara": { "paneles": "vertical", "wireWidth": "normal" }
+  }
+}
