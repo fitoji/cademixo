@@ -561,6 +561,33 @@ export function propagateMaintainedSwitch(
   return out;
 }
 
+/**
+ * Suelta un pulsador momentáneo (8000-8007) que el usuario ya apretó.
+ *
+ * El pulso de un momentáneo se arma con la apretada y se deshace solo con un
+ * temporizador del lado de la app (`MOMENTARY_PULSE_MS`), así que la soltada
+ * llega después y puede encontrar otra cosa: por eso va atada al documento que
+ * recibió el clic y al token de la corrida que agendó el pulso.
+ *
+ * - **Por documento.** Dos documentos pueden contener los mismos ids de registro
+ *   (el mismo dibujo abierto dos veces), así que soltar "el registro N" sin
+ *   dueño cancelaría el pulso del otro participante.
+ * - **Por token.** Si la corrida se detuvo y volvió a arrancar, el handle viejo
+ *   ya no manda: soltaría un pulsador de una corrida ajena.
+ */
+export function releaseMomentary(
+  state: DocumentSimulationState,
+  documentId: DocumentId,
+  token: number,
+  recordId: number,
+): DocumentSimulationState {
+  return updateRun(state, documentId, (run) =>
+    run.token !== token || !run.pressed.includes(recordId)
+      ? run
+      : { ...run, pressed: run.pressed.filter((id) => id !== recordId) },
+  );
+}
+
 /** Aplica una asignación de estado (pulsado/no pulsado) a un registro. */
 export function applyPressedState(
   state: DocumentSimulationState,

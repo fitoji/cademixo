@@ -216,6 +216,7 @@ import {
   participantIdsOf,
   propagateMaintainedSwitch,
   protectionStateOf,
+  releaseMomentary,
   retainedFaultOf,
   runOf,
   setRunRecords,
@@ -685,14 +686,15 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
   /**
-   * Pulsos momentáneos en curso, por id de registro. Un pulsador (8000-8007)
-   * se acciona y vuelve solo, así que su soltada es un `setTimeout`; el handle
-   * vive acá —claveado por registro, así se pueden pulsar dos botones a la
-   * vez— para poder reiniciar el pulso con un segundo clic y para cancelarlo
-   * cuando la simulación se detiene (S5) o la app se desmonta. Son de la corrida
-   * activa: accionar otra pestaña no agenda nada acá.
+   * Pulsos momentáneos en curso, por `${documento}:${registro}`. Un pulsador
+   * (8000-8007) se acciona y vuelve solo, así que su soltada es un `setTimeout`;
+   * el handle vive acá —claveado por documento y registro, así se pueden pulsar
+   * dos botones a la vez y dos pestañas con los mismos ids de registro no se
+   * cancelan la soltada— para poder reiniciar el pulso con un segundo clic y
+   * para cancelarlo cuando la simulación se detiene (S5) o la app se desmonta.
+   * Son de la corrida activa: accionar otra pestaña agenda en SU clave.
    */
-  const pulseTimers = useRef(new Map<number, number>());
+  const pulseTimers = useRef(new Map<string, number>());
 
   // El reloj corre para la corrida activa aunque se esté mirando otra pestaña:
   // el dueño sigue simulando y el paso aceptado se publica en SU registro.
@@ -768,17 +770,23 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
    * el pulso lo reinicia —no lo apaga— porque el aparato es un pulsador y no un
    * interruptor: se cancela el handle anterior y se vuelve a agendar.
    *
+   * La apretada y la soltada van al documento que recibió el clic
+   * (`updateRun(state, documentId, …)`), no a `ownerId`: en modo all no hay
+   * dueño único —cada participante tiene su corrida— y un participante también
+   * puede accionar sus pulsadores. En modo single `documentId` es el dueño, así
+   * que el comportamiento es el mismo de siempre.
+   *
    * La duración es `MOMENTARY_PULSE_MS`, que se deriva del paso del reloj de
    * simulación justamente para que el solver alcance a muestrear el contacto:
    * el razonamiento completo está junto a la constante
    * (`model/component-spec.ts`).
    */
   const strikeMomentary = useCallback(
-    (id: number, code: number) => {
-      const ownerId = simulationRef.current.ownerId;
-      if (ownerId === null) return;
-      const token = runOf(simulationRef.current, ownerId)?.token ?? null;
-      const pending = pulseTimers.current.get(id);
+    (documentId: DocumentId, id: number, code: number) => {
+      const token = runOf(simulationRef.current, documentId)?.token ?? null;
+      if (token === null) return;
+      const key = `${documentId}:${id}`;
+      const pending = pulseTimers.current.get(key);
       if (pending !== undefined) {
         // El segundo clic reinicia el pulso: el anterior se suelta antes de que
         // suene la nueva apretada, así el par press/release queda balanceado.
@@ -786,23 +794,20 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
         cue('pulsador suelta');
       }
       updateSimulation((state) =>
-        updateRun(state, ownerId, (current) => ({
+        updateRun(state, documentId, (current) => ({
           ...current,
           pressed: [...applyClick([...current.pressed], id, code)],
         })),
       );
       cue('pulsador aprieta');
       pulseTimers.current.set(
-        id,
+        key,
         window.setTimeout(() => {
-          pulseTimers.current.delete(id);
-          // Sólo la corrida que agendó el pulso puede soltarlo: si el dueño se
-          // detuvo y volvió a arrancar, este handle ya no manda.
-          updateSimulation((state) =>
-            updateRun(state, ownerId, (current) =>
-              current.token !== token ? current : { ...current, pressed: current.pressed.filter((p) => p !== id) },
-            ),
-          );
+          pulseTimers.current.delete(key);
+          // Sólo la corrida que agendó el pulso puede soltarlo: si el documento
+          // se detuvo y volvió a arrancar, este handle ya no manda. Y lo suelta
+          // en su documento: el id de registro puede repetirse en otra pestaña.
+          updateSimulation((state) => releaseMomentary(state, documentId, token, id));
           cue('pulsador suelta');
         }, MOMENTARY_PULSE_MS),
       );
@@ -2643,7 +2648,7 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
       };
       if (isPushable(code)) {
         if (isMomentary(code)) {
-          strikeMomentary(id, code);
+          strikeMomentary(documentId, id, code);
         } else {
           const before = runOf(simulationRef.current, documentId);
           const nextPressed = !(before?.pressed.includes(id) ?? false);

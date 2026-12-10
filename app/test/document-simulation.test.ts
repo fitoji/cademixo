@@ -25,6 +25,7 @@ import {
   openProtectionsOf,
   participantIdsOf,
   propagateMaintainedSwitch,
+  releaseMomentary,
   runOf,
   retainedFaultOf,
   sharedEnergizedParts,
@@ -925,6 +926,41 @@ test('S2: en single un corte vive sobre un paso aceptado; en all el corte de fon
   assert.deepEqual(allStopped.runs, {});
   assert.equal(faultedParticipantOf(allStopped), null);
   assert.equal(retainedFaultOf(allStopped, 'b')?.kind, 'short', 'el corte retenido queda para inspección');
+});
+
+test('el pulso momentáneo suelta en SU documento y sólo desde la corrida que lo agendó', () => {
+  // Las dos pestañas son el mismo dibujo abierto dos veces: el pulsador S1 es el
+  // registro 3 en ambos documentos, así que los ids de registro se repiten y el
+  // dueño del pulso es lo único que distingue una soltada de la otra.
+  const s1: CadeRecordModel = record(3, 8000, 'S1');
+  const { state: began, tokA } = allLoaded([s1], [s1]);
+  let all = updateRun(began, 'a', (run) => ({ ...run, pressed: [...run.pressed, 3] }));
+  all = updateRun(all, 'b', (run) => ({ ...run, pressed: [...run.pressed, 3] }));
+
+  const releasedA = releaseMomentary(all, 'a', tokA, 3);
+  assert.deepEqual(runOf(releasedA, 'a')!.pressed, []);
+  assert.deepEqual(runOf(releasedA, 'b')!.pressed, [3], 'el pulso del otro participante sigue accionado');
+
+  // Soltar dos veces, un pulsador que ya está en reposo o un documento sin
+  // corrida no cambian nada.
+  assert.equal(releaseMomentary(releasedA, 'a', tokA, 3), releasedA);
+  assert.equal(releaseMomentary(all, 'sin-corrida', tokA, 3), all);
+
+  // Un handle agendado por una corrida anterior no suelta la corrida nueva: si
+  // el conjunto se detuvo y volvió a arrancar, ese token ya no manda.
+  const restarted = beginAllRun(endAllRuns(all), {
+    participants: [
+      { documentId: 'a', records: [s1] },
+      { documentId: 'b', records: [s1] },
+    ],
+  });
+  const fresh = updateRun(restarted, 'a', (run) => ({ ...run, pressed: [...run.pressed, 3] }));
+  assert.equal(releaseMomentary(fresh, 'a', tokA, 3), fresh, 'el token viejo no suelta la corrida nueva');
+
+  // En modo single el documento es el dueño y la soltada funciona igual.
+  const single = started(emptySimulation(), 'doc-a', recordsA);
+  const pressed = updateRun(single.state, 'doc-a', (run) => ({ ...run, pressed: [...run.pressed, 2] }));
+  assert.deepEqual(runOf(releaseMomentary(pressed, 'doc-a', single.token, 2), 'doc-a')!.pressed, []);
 });
 
 test('S2: el rollback de arranque en modo all etiqueta al documento que no cargó', () => {
