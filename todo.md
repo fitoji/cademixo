@@ -15,4 +15,4 @@
 [] revisar cajetin de cadesimu e implementar en cademixo
 [] agregar rotar al menucito de abajo
 []tener dos formatos? uno .cad simple y un .mix para hotkeys? o genere ambos a la vez?
-[]revisar el grid
+[x]revisar el grid

@@ -33,6 +33,7 @@ import { useShortcutHint } from './shortcuts.ts';
 import { getBindings, subscribeBindings } from './shortcut-bindings.ts';
 import type { PhaseTag } from '../sim/phase.ts';
 import { TitleBlockLayer } from './TitleBlockLayer.tsx';
+import { gridPattern } from './grid.ts';
 import type { SheetLayout } from '../model/title-block-layout.ts';
 
 const nativeToolbarFocus = typeof HTMLElement !== 'undefined' && 'focusGroup' in HTMLElement.prototype;
@@ -1065,6 +1066,9 @@ export function Canvas(props: Props): JSX.Element {
   // teclas con glyph propio vienen del registro para no quedar trabadas en Apple.
   const marquee = gesture.kind === 'marquee' ? gesture : null;
 
+  // Paso de malla: múltiplo del formato y con escalera por zoom (ver grid.ts).
+  const grid = gridPattern(view.k);
+
   const canvasHints = (
     <>
       arrastrá componentes · <b>arrastrá un cable</b> para doblarlo · <b>tab</b> + <b>flechas</b> cablean ·{' '}
@@ -1098,11 +1102,23 @@ export function Canvas(props: Props): JSX.Element {
         onContextMenu={onContextMenu}
       >
         <defs>
-          <pattern id="grid" width="10" height="10" patternUnits="userSpaceOnUse">
-            <path className="grid-minor" d="M10 0H0V10" fill="none" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+          <pattern id="grid" width={grid.minor} height={grid.minor} patternUnits="userSpaceOnUse">
+            <path
+              className="grid-minor"
+              d={`M${grid.minor} 0H0V${grid.minor}`}
+              fill="none"
+              strokeWidth="1"
+              vectorEffect="non-scaling-stroke"
+            />
           </pattern>
-          <pattern id="grid-major" width="50" height="50" patternUnits="userSpaceOnUse">
-            <path className="grid-major" d="M50 0H0V50" fill="none" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+          <pattern id="grid-major" width={grid.major} height={grid.major} patternUnits="userSpaceOnUse">
+            <path
+              className="grid-major"
+              d={`M${grid.major} 0H0V${grid.major}`}
+              fill="none"
+              strokeWidth="1"
+              vectorEffect="non-scaling-stroke"
+            />
           </pattern>
         </defs>
 
