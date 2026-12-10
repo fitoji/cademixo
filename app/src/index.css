@@ -365,6 +365,8 @@
   --neon-fast: 160ms;
   --neon-arrive: 280ms;
   --neon-ease: cubic-bezier(0.2, 0.7, 0.3, 1);
+  /* Barrido del dock: lento para leerse como instrumento, no como ruido. */
+  --neon-sweep: 9s;
 
   scrollbar-color: var(--input) transparent;
   caret-color: var(--primary);
@@ -582,6 +584,30 @@
       pointer-events: none;
       animation: neon-breathe 3.6s ease-in-out infinite;
     }
+
+    /*
+     * Barrido de luz: el cono se recorta a un anillo de 2px y gira despacio.
+     * Es un instrumento (qué herramienta tiene el foco), no confeti: mueve
+     * transform, nunca sombras ni filtros, y no captura el puntero.
+     */
+    .canvas-command-dock[data-layout='radial']::after {
+      position: absolute;
+      inset: -1px;
+      border-radius: inherit;
+      background: conic-gradient(
+        from 0deg,
+        transparent 0deg,
+        color-mix(in oklab, var(--primary) 30%, transparent) 36deg,
+        transparent 84deg,
+        transparent 360deg
+      );
+      content: '';
+      opacity: 0.55;
+      pointer-events: none;
+      -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px));
+      mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px));
+      animation: neon-sweep var(--neon-sweep) linear infinite;
+    }
   }
 }
 
@@ -620,9 +646,24 @@
   }
 }
 
+/* Barrido de luz del dock: transform puro, como la respiración del halo. */
+@keyframes neon-sweep {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
 /* Marca de corrida: entra una vez cuando aparece, no late mientras dura. */
 :root.neon [role='status'][data-run-document] {
+  border-color: color-mix(in oklab, var(--primary) 55%, var(--border));
+  background: color-mix(in oklab, var(--primary) 12%, var(--muted));
+  box-shadow: var(--neon-glow-sm);
   animation: neon-arrive var(--neon-arrive) var(--neon-ease);
+}
+
+:root.neon [role='status'][data-run-document] > span:first-child {
+  background: var(--primary);
+  box-shadow: 0 0 8px color-mix(in oklab, var(--primary) 80%, transparent);
 }
 
 /*
@@ -663,11 +704,22 @@
  * dentro porque la fila de pestañas recorta su desborde y un brillo exterior se
  * perdería.
  */
+:root.neon .document-tab:has(> [aria-selected='false']):hover {
+  background: color-mix(in oklab, var(--primary) 8%, transparent);
+}
+
 :root.neon .document-tab:has(> [aria-selected='true']) {
   border-color: color-mix(in oklab, var(--primary) 70%, var(--border));
+  background: color-mix(in oklab, var(--primary) 12%, var(--card));
   box-shadow:
+    inset 0 1px 0 color-mix(in oklab, var(--primary) 85%, transparent),
     inset 0 0 0 1px color-mix(in oklab, var(--primary) 65%, transparent),
-    inset 0 0 10px -4px var(--primary);
+    inset 0 0 14px -4px var(--primary);
+}
+
+:root.neon .document-tab:has(> [aria-selected='true']) .document-tab-name {
+  color: color-mix(in oklab, var(--primary) 30%, var(--foreground));
+  text-shadow: 0 0 10px color-mix(in oklab, var(--primary) 35%, transparent);
 }
 
 /*
@@ -675,14 +727,28 @@
  * un borde. No agrega sombras ni movimiento; sólo dice dónde termina cada zona.
  */
 :root.neon header {
-  background: linear-gradient(
-    180deg,
-    color-mix(in oklab, var(--primary) 9%, var(--card)),
-    var(--card) 72%
-  );
+  background:
+    radial-gradient(
+      70% 150% at 0% 50%,
+      color-mix(in oklab, var(--primary) 18%, transparent),
+      transparent 72%
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in oklab, var(--primary) 9%, var(--card)),
+      var(--card) 72%
+    );
   box-shadow:
     var(--elev-down),
     inset 0 -1px 0 color-mix(in oklab, var(--primary) 48%, transparent);
+}
+
+/* La marca se lee en negrita y con un halo tenue; es la única firma del chrome. */
+:root.neon header button[aria-label='Acerca de cadeMixo'] strong {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: color-mix(in oklab, var(--primary) 24%, var(--foreground));
+  text-shadow: 0 0 14px color-mix(in oklab, var(--primary) 45%, transparent);
 }
 
 :root.neon [data-slot='resizable-panel'][id='paleta'] {
@@ -732,6 +798,12 @@
   /* El halo del dock queda encendido y quieto. */
   .canvas-command-dock[data-layout='radial']::before {
     opacity: 0.65;
+    animation: none;
+  }
+
+  /* El barrido se detiene en su sitio: sigue siendo una marca de luz. */
+  .canvas-command-dock[data-layout='radial']::after {
+    opacity: 0.4;
     animation: none;
   }
 }
