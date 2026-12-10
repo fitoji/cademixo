@@ -106,6 +106,12 @@ export interface DocumentSimulationState {
   readonly runs: Readonly<Record<DocumentId, DocumentRun>>;
   /** Último corte por documento: el lienzo marca el de la hoja que se mira. */
   readonly faults: Readonly<Record<DocumentId, SimulationFault | null>>;
+  /**
+   * Dueño de la falla que detuvo el conjunto coordinado (corte 4, S2), o `null`.
+   * Se conserva después de la parada para poder etiquetarla; un Stop pedido por
+   * el usuario no etiqueta a nadie, y un arranque nuevo olvida la etiqueta.
+   */
+  readonly stoppedBy: DocumentId | null;
 }
 
 export interface BeginRunInput {
@@ -136,7 +142,7 @@ export interface RejectedFrame {
 let runSequence = 0;
 
 export function emptySimulation(): DocumentSimulationState {
-  return { mode: 'single', ownerId: null, participants: [], runs: {}, faults: {} };
+  return { mode: 'single', ownerId: null, participants: [], runs: {}, faults: {}, stoppedBy: null };
 }
 
 export function isSimulationActive(state: DocumentSimulationState): boolean {
@@ -212,7 +218,14 @@ export function beginRun(state: DocumentSimulationState, input: BeginRunInput): 
   const run = freshRun(input.documentId, input.records);
   // Un arranque nuevo olvida el corte retenido: describes el dibujo, no el de antes.
   const faults = { ...state.faults, [input.documentId]: null };
-  return { mode: 'single', ownerId: input.documentId, participants: [], runs: { [input.documentId]: run }, faults };
+  return {
+    mode: 'single',
+    ownerId: input.documentId,
+    participants: [],
+    runs: { [input.documentId]: run },
+    faults,
+    stoppedBy: null,
+  };
 }
 
 export interface BeginAllRunInput {
@@ -236,7 +249,7 @@ export function beginAllRun(state: DocumentSimulationState, input: BeginAllRunIn
     runs[p.documentId] = freshRun(p.documentId, p.records);
     faults[p.documentId] = null;
   }
-  return { mode: 'all', ownerId: null, participants, runs, faults };
+  return { mode: 'all', ownerId: null, participants, runs, faults, stoppedBy: null };
 }
 
 /** Los registros del dueño cambiaron: la corrida simula el documento vigente. */
@@ -303,6 +316,10 @@ export function frameAccepted(state: DocumentSimulationState, frame: AcceptedFra
 export function frameFailed(state: DocumentSimulationState, failure: RejectedFrame): DocumentSimulationState {
   const run = runOf(state, failure.documentId);
   if (run === null || run.token !== failure.token) return state;
+  // En el conjunto ninguna falla es local: el paso publicado de los demás ya no
+  // describe un conjunto completo, así que la falla de un miembro detiene todo
+  // y queda etiquetada con su dueño (S2).
+  if (state.mode === 'all') return stopAll(state, failure.documentId);
   if (failure.transportFailed) return endRun(state, failure.documentId);
   return withRun(state, { ...run, accepted: null });
 }
@@ -426,22 +443,30 @@ export function externalEnergizedFor(
   return out;
 }
 
+/**
+ * Detiene TODO el conjunto coordinado. `stoppedBy` es el dueño de la falla que
+ * lo paró, o `null` cuando la parada la pidió el usuario.
+ */
+function stopAll(state: DocumentSimulationState, stoppedBy: DocumentId | null): DocumentSimulationState {
+  return { ...state, mode: 'single', ownerId: null, participants: [], runs: {}, stoppedBy };
+}
+
 /** Detiene la corrida. En modo all, cualquier fin detiene TODO el conjunto. */
 export function endRun(state: DocumentSimulationState, documentId: DocumentId): DocumentSimulationState {
   const run = runOf(state, documentId);
   if (run === null) return state;
-  if (state.mode === 'all') {
-    return { ...state, mode: 'single', ownerId: null, participants: [], runs: {} };
-  }
+  // En el conjunto, que un miembro termine es una falla: se detiene todo y se
+  // etiqueta quién la causó (S2). Los cortes retenidos quedan para inspección.
+  if (state.mode === 'all') return stopAll(state, documentId);
   const runs = { ...state.runs };
   delete runs[documentId];
   return { ...state, ownerId: state.ownerId === documentId ? null : state.ownerId, runs };
 }
 
-/** Detiene el conjunto coordinado completo. */
+/** Detiene el conjunto coordinado completo, sin etiquetar falla. */
 export function endAllRuns(state: DocumentSimulationState): DocumentSimulationState {
   if (!isSimulationActive(state)) return state;
-  return { ...state, mode: 'single', ownerId: null, participants: [], runs: {} };
+  return stopAll(state, null);
 }
 
 /** Cierra el dueño: se lleva su corrida y su corte retenido. */

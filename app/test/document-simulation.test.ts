@@ -808,3 +808,53 @@ test('6009 y 8018 con el mismo designador no aportan acoplamiento ni comparten e
   state = updateRun(state, 'a', (run) => ({ ...run, changeovers: { Q1: 1 } }));
   assert.deepEqual(runOf(state, 'b')!.changeovers, {}, 'el 8018 de B conserva su posición propia');
 });
+
+test('en modo all una falla de un participante detiene el conjunto y etiqueta al dueño', () => {
+  const { state: started, tokA, tokB } = allLoaded(recordsA, recordsB);
+  let state = frameAccepted(started, { documentId: 'a', token: tokA, revision: 1, result: resultOf(['-K1']) });
+  state = frameAccepted(state, { documentId: 'b', token: tokB, revision: 1, result: resultOf([], shortFault()) });
+  assert.equal(retainedFaultOf(state, 'b')?.kind, 'short');
+
+  // Falla de runtime del participante b: no queda corrida a medias.
+  const failed = frameFailed(state, { documentId: 'b', token: tokB, transportFailed: false });
+  assert.equal(isSimulationActive(failed), false, 'un fallo detiene TODO el conjunto');
+  assert.deepEqual(failed.participants, []);
+  assert.equal(runOf(failed, 'a'), null, 'el participante sano también se detiene');
+  assert.equal(failed.stoppedBy, 'b', 'la parada queda etiquetada con el dueño de la falla');
+  assert.equal(retainedFaultOf(failed, 'b')?.kind, 'short', 'el corte afectado se conserva para inspección');
+});
+
+test('una falla vieja no detiene el conjunto ni lo etiqueta', () => {
+  const { state: started, tokA } = allLoaded(recordsA, recordsB);
+  const stale = frameFailed(started, { documentId: 'a', token: tokA + 999, transportFailed: true });
+  assert.equal(stale, started, 'una respuesta vieja es un no-op');
+  assert.equal(isSimulationActive(started), true);
+  assert.equal(started.stoppedBy, null);
+});
+
+test('el Stop del usuario detiene el conjunto sin etiquetar a nadie', () => {
+  const { state: started, tokA } = allLoaded(recordsA, recordsB);
+  const state = frameAccepted(started, { documentId: 'a', token: tokA, revision: 1, result: resultOf(['-K1']) });
+  const stopped = endAllRuns(state);
+  assert.equal(isSimulationActive(stopped), false);
+  assert.equal(stopped.stoppedBy, null);
+
+  // Un arranque nuevo no arrastra la etiqueta del anterior.
+  const next = beginAllRun(stopped, { participants: [{ documentId: 'a', records: recordsA }] });
+  assert.equal(next.stoppedBy, null);
+});
+
+test('la membresía del conjunto queda congelada: un documento abierto después no se suma', () => {
+  const { state: started, tokA } = allLoaded(recordsA, recordsB);
+  const docC: CadeRecordModel[] = [record(9, 9000, '-K9')];
+  // Ninguna transición del coordinador admite a un tercero.
+  assert.equal(setRunRecords(started, 'c', docC), started);
+  assert.equal(loadAccepted(started, { documentId: 'c', token: tokA, revision: 1, snapshot: snapshotOf() }), started);
+  assert.equal(
+    frameAccepted(started, { documentId: 'c', token: tokA, revision: 1, result: resultOf(['-K9']) }),
+    started,
+  );
+  assert.equal(updateRun(started, 'c', (run) => ({ ...run, pressed: [9] })), started);
+  assert.deepEqual(started.participants, ['a', 'b']);
+  assert.deepEqual([...externalEnergizedFor(started, 'a')], []);
+});
