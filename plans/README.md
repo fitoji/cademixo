@@ -14,7 +14,7 @@ Generated from the read-only Electro-Simulador audit on 2026-11-21. Execute in o
 | [007](007-headless-rust-engine-parity.md) | Prove one electrical case in Rust without a GUI | P1 | M | — | TODO |
 | [008](008-route-app-simulation-through-engine-execute.md) | Make App simulation use the versioned engine port | P1 | M | — | DONE |
 | [009](009-recover-executor-and-add-opt-in-rust-adapter.md) | Recover stalled executors and add an opt-in Rust adapter | P1 | M | 008; 007 for Cuts 2–3 | DONE |
-| [010](010-coordinate-open-document-simulation.md) | Open independent CAD documents and navigate their sheets | P1 | L | 008; 009; preserve 011 behavior | TODO |
+| [010](010-coordinate-open-document-simulation.md) | Open independent CAD documents and navigate their sheets | P1 | L | 008; 009; preserve 011 behavior | IN PROGRESS — cuts 1–3 verified, cut 4 core implemented; E2E and close-out open |
 | [011](011-optional-simulation-panels.md) | Add optional simulation panels to the active schematic | P2 | L | 008; 009 (independent of 010) | DONE |
 | [012](012-add-sheet-to-active-document.md) | Add a sheet to the active CAD document | P2 | M | 010 Cuts 1–2 only | DONE (safe subset: one canonical title appended after a verified terminal title; wide-file/CADe gate still open) |
 | [013](013-neon-theme-motion.en.md) | Add state-driven lighting and motion to the Neon chrome | P3 | M | 011 (delivered panels must keep working) | DONE (CSS-only lighting; configurable intensity left as a decision gate) |

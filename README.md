@@ -2,7 +2,9 @@
 
 Simulador eléctrico con manejo de cables moderno, compatible con archivos de **CADe_SIMU** (`.cade` / `.cad`).
 
-**Versión actual:** 0.16.0 (release del 2026-11-28).
+**Versión actual:** 0.20.3 (release del 2026-12-09).
+
+Versiones, prioridades y puertas de salida: [`docs/cademixo-roadmap.md`](docs/cademixo-roadmap.md).
 
 ## Por qué existe
 
@@ -42,7 +44,7 @@ abrir/guardar   ver/dibujar  editar      simular      producto
 
 ### Dónde estamos
 
-Fecha: 2026-11-28 · rama `main` · v0.16.0
+Fecha: 2026-12-10 · rama `main` · v0.20.3
 
 **Hecho**
 - ✅ Parser `.cade`/`.cad` con round-trip byte a byte (107 tests, 3 archivos reales).
