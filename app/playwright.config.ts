@@ -2,26 +2,30 @@ import { defineConfig, devices } from '@playwright/test';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+const PORT = 5173;
+const BASE_URL = `http://127.0.0.1:${PORT}`;
+
 export default defineConfig({
   testDir: './e2e',
   outputDir: join(tmpdir(), 'cademixo-playwright-results'),
   fullyParallel: false,
   reporter: 'list',
   use: {
-    baseURL: 'http://127.0.0.1:5173',
+    baseURL: BASE_URL,
     trace: 'retain-on-failure',
   },
   projects: [
     {
       name: 'chromium',
-      use: { ...devices['Desktop Chrome'], channel: 'chrome' },
+      use: { ...devices['Desktop Chrome'] },
     },
   ],
   webServer: {
-    command: 'pnpm dev --host 127.0.0.1 --port 5173 --strictPort',
+    command: `pnpm exec vite --host 127.0.0.1 --port ${PORT} --strictPort`,
+    cwd: import.meta.dirname,
     // En Windows el prefijo `VAR=valor` del command no es un comando válido.
     env: { ...process.env, VITE_CACHE_DIR: join(tmpdir(), 'cademixo-vite-cache') },
-    url: 'http://127.0.0.1:5173',
+    url: BASE_URL,
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,
   },

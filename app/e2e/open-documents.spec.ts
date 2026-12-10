@@ -449,3 +449,75 @@ test('cerrar la última pestaña limpia deja una vista en blanco utilizable', as
   await expect(canvas(page)).toBeVisible();
   await expect(footer(page).getByText('0 componentes')).toBeVisible();
 });
+
+test('Simular todos: arranca los documentos abiertos y un Stop detiene el conjunto', async ({ page }) => {
+  await page.goto('/');
+  await abrirArchivo(page, CEJ);
+  await abrirArchivo(page, MOTOR);
+  await page.getByRole('button', { name: `Cerrar ${MUESTRA}` }).click();
+  await expect(page.getByRole('tab')).toHaveCount(2);
+
+  await page.getByRole('menuitem', { name: 'Simulación' }).click();
+  await page.getByRole('menuitem', { name: 'Simular todos los documentos' }).click();
+
+  const badge = page.locator('[data-run-mode="all"]');
+  await expect(badge).toBeVisible();
+  await expect(badge).toContainText('2 documentos');
+  await expect(badge).toContainText('simulando');
+
+  // Detener desde el menú.
+  await page.getByRole('menuitem', { name: 'Simulación' }).click();
+  await page.getByRole('menuitem', { name: 'Detener simulación' }).click();
+  await expect(badge).toHaveCount(0);
+});
+
+test('Simular todos: una pestaña abierta después no se une a la corrida', async ({ page }) => {
+  await page.goto('/');
+  await abrirArchivo(page, CEJ);
+  await abrirArchivo(page, MOTOR);
+  await page.getByRole('button', { name: `Cerrar ${MUESTRA}` }).click();
+  await expect(page.getByRole('tab')).toHaveCount(2);
+
+  await page.getByRole('menuitem', { name: 'Simulación' }).click();
+  await page.getByRole('menuitem', { name: 'Simular todos los documentos' }).click();
+  const badge = page.locator('[data-run-mode="all"]');
+  await expect(badge).toContainText('simulando');
+
+  // Abrir un tercer documento durante la corrida: no se une.
+  await abrirArchivo(page, MOTOR);
+  await expect(page.getByRole('tab')).toHaveCount(3);
+  await expect(badge).toContainText('2 documentos');
+
+  // La pestaña nueva no muestra estado de simulación propia.
+  await expect(footer(page).getByText(/simulación estable/)).toHaveCount(0);
+
+  await page.getByRole('menuitem', { name: 'Simulación' }).click();
+  await page.getByRole('menuitem', { name: 'Detener simulación' }).click();
+  await expect(badge).toHaveCount(0);
+});
+
+test('Simular todos: cambiar de pestaña conserva la corrida y el badge', async ({ page }) => {
+  await page.goto('/');
+  await abrirArchivo(page, CEJ);
+  await abrirArchivo(page, MOTOR);
+  await page.getByRole('button', { name: `Cerrar ${MUESTRA}` }).click();
+  await expect(page.getByRole('tab')).toHaveCount(2);
+
+  await page.getByRole('menuitem', { name: 'Simulación' }).click();
+  await page.getByRole('menuitem', { name: 'Simular todos los documentos' }).click();
+  const badge = page.locator('[data-run-mode="all"]');
+  await expect(badge).toContainText('simulando');
+
+  // Cambiar a la otra pestaña: la corrida sigue.
+  await pestana(page, /inversion-giro-cej\.cade/).click();
+  await expect(badge).toBeVisible();
+  await expect(badge).toContainText('2 documentos');
+
+  await pestana(page, /marcha_motor\.cad/).click();
+  await expect(badge).toBeVisible();
+  await expect(badge).toContainText('2 documentos');
+
+  await page.getByRole('menuitem', { name: 'Simulación' }).click();
+  await page.getByRole('menuitem', { name: 'Detener simulación' }).click();
+  await expect(badge).toHaveCount(0);
+});

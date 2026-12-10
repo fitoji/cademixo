@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
 import { applyAppearance, readMode, readStyle } from './appearance.ts';
 import { getBrowserConfig } from '../config/browser.ts';
+import type { LuaConfigRuntimeFactory } from '../config/lua-profile-workflow.ts';
 import type { Engine, ManagedExecutorFactory } from '../engine/index.ts';
 import '../index.css';
 import './diagram.css';
@@ -20,6 +21,8 @@ declare global {
      * del binario ni lanza procesos: cada handle habla por un binding del host.
      */
     __engineManaged?: { factory: ManagedExecutorFactory; timeoutMs: number };
+    /** Dev/test-only host control; there is no bundled Lua runtime. */
+    __luaConfigRuntimeFactory?: LuaConfigRuntimeFactory;
   }
 }
 
@@ -31,9 +34,10 @@ getBrowserConfig();
 
 const executor = import.meta.env.DEV ? window.__engineExecutor : undefined;
 const managed = import.meta.env.DEV ? window.__engineManaged : undefined;
+const createLuaRuntime = import.meta.env.DEV ? window.__luaConfigRuntimeFactory : undefined;
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App executor={executor} managed={managed} />
+    <App executor={executor} managed={managed} createLuaRuntime={createLuaRuntime} />
   </StrictMode>,
 );

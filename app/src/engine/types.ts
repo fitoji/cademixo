@@ -55,6 +55,11 @@ export interface SimInputs {
   initialEnergized: string[];
   /** máximo de iteraciones del solver; usado por los tests de oscilación. */
   maxIterations?: number;
+  /**
+   * Aparatos energizados por registro compartido externo (plan 010, corte 4):
+   * cierra contactos del mismo designador sin aportar energía local.
+   */
+  externalEnergized?: string[];
 }
 
 /** Dispositivo armado para el solver: plano (sin `Map`/`Set`). */

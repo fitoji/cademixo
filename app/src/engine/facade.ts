@@ -77,6 +77,9 @@ function toSimInputs(inputs: SimInputs): SimInputs {
     reset: [...inputs.reset].sort(),
     initialEnergized: [...inputs.initialEnergized].sort(),
     maxIterations: inputs.maxIterations,
+    ...(inputs.externalEnergized && inputs.externalEnergized.length > 0
+      ? { externalEnergized: [...inputs.externalEnergized].sort() }
+      : {}),
   };
 }
 

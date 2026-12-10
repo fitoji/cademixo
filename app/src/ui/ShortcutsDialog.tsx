@@ -76,7 +76,7 @@ const CATEGORIES: Array<{ name: string; entries: Entry[] }> = [
 
 const STATUS_ID = 'shortcut-capture-status';
 
-const EDITABLE_LABELS: Record<ShortcutId, string> = Object.fromEntries(
+export const EDITABLE_LABELS: Readonly<Record<ShortcutId, string>> = Object.fromEntries(
   CATEGORIES.flatMap((category) =>
     category.entries.flatMap((entry) => ('id' in entry ? [[entry.id, entry.label]] : [])),
   ),

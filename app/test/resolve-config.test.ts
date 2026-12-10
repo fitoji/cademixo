@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { resolveConfig } from '../src/config/resolve.ts';
+import { resolveConfig, type ConfigLayer, type ConfigLayers } from '../src/config/resolve.ts';
 import { canonicalKeys } from '../src/ui/shortcut-bindings.ts';
 
 const web = { platform: 'web', apple: false } as const;
 const apple = { platform: 'web', apple: true } as const;
 const native = { platform: 'native', apple: false } as const;
+const ui = (values: ConfigLayers): ConfigLayer => ({ origin: 'ui', values });
 
 test('merges style defaults, profile, explicit UI and session by field without losing false', () => {
   const result = resolveConfig('neon', web,
-    { settings: { wireWidth: 'fino', sonidosInterfaz: false } },
-    { settings: { paneles: 'horizontal', autoCierre: true } },
-    { settings: { wireWidth: 'normal' } },
+    { origin: 'profile', values: { settings: { wireWidth: 'fino', sonidosInterfaz: false } } },
+    ui({ settings: { paneles: 'horizontal', autoCierre: true } }),
+    { origin: 'session', values: { settings: { wireWidth: 'normal' } } },
   );
   assert.ok(result.ok);
   assert.equal(result.snapshot.settings.paneles, 'horizontal');
@@ -25,17 +26,17 @@ test('merges style defaults, profile, explicit UI and session by field without l
 });
 
 test('the effective shortcut map supports a swap, and rejects a collision with an untouched default', () => {
-  const swap = resolveConfig('clara', web, { shortcuts: { save: 'MOD+Z', undo: 'mod+s' } });
+  const swap = resolveConfig('clara', web, ui({ shortcuts: { save: 'MOD+Z', undo: 'mod+s' } }));
   assert.ok(swap.ok);
   assert.equal(swap.snapshot.shortcuts.save, 'mod+z');
   assert.equal(swap.snapshot.shortcuts.undo, 'mod+s');
-  const conflict = resolveConfig('clara', web, { shortcuts: { save: 'mod+z' } });
+  const conflict = resolveConfig('clara', web, ui({ shortcuts: { save: 'mod+z' } }));
   assert.deepEqual(conflict, { ok: false, issue: { reason: 'conflict', id: 'undo', conflictWith: 'save' } });
 });
 
 test('mod is portable while equivalent physical chords conflict for the chosen platform', () => {
-  const ctrl = { shortcuts: { undo: 'ctrl+s' } };
-  const cmd = { shortcuts: { undo: 'cmd+s' } };
+  const ctrl = ui({ shortcuts: { undo: 'ctrl+s' } });
+  const cmd = ui({ shortcuts: { undo: 'cmd+s' } });
   assert.equal(resolveConfig('clasico', web, ctrl).ok, false);
   assert.equal(resolveConfig('clasico', apple, ctrl).ok, true);
   assert.equal(resolveConfig('clasico', web, cmd).ok, true);
@@ -43,12 +44,12 @@ test('mod is portable while equivalent physical chords conflict for the chosen p
 });
 
 test('browser reservations recognize physical aliases; Escape is universal', () => {
-  const browserReserved = { shortcuts: { simulate: 'ctrl+w' } };
+  const browserReserved = ui({ shortcuts: { simulate: 'ctrl+w' } });
   assert.deepEqual(resolveConfig('clasico', web, browserReserved), {
     ok: false, issue: { reason: 'reserved', id: 'simulate' },
   });
   assert.equal(resolveConfig('clasico', native, browserReserved).ok, true);
-  assert.deepEqual(resolveConfig('clasico', native, { shortcuts: { simulate: 'shift+Escape' } }), {
+  assert.deepEqual(resolveConfig('clasico', native, ui({ shortcuts: { simulate: 'shift+Escape' } })), {
     ok: false, issue: { reason: 'reserved', id: 'simulate' },
   });
 });

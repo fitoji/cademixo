@@ -11,19 +11,22 @@ export const SHORTCUT_STORAGE_KEY = 'simuelectro:atajos';
 
 type LegacyBackup = Readonly<{ settings: string | null; shortcuts: string | null }>;
 export type LegacyChoice = 'keep' | 'adopt';
+// F04a stored the active pair without a flag; only a disabled pair adds it.
+type AcceptedLuaProfile = Readonly<{ source: string; config: ConfigPatch; disabled?: true }>;
 export type Preferences = Readonly<{
   version: 1;
   backup: LegacyBackup;
   legacy: ConfigPatch;
   choice: LegacyChoice | null;
   ui: ConfigPatch;
-  profile: ConfigPatch | null;
+  profile: ConfigPatch | AcceptedLuaProfile | null;
 }>;
 export type PreferenceStorage = Pick<Storage, 'getItem' | 'setItem'>;
 export type StorageAccess = () => PreferenceStorage | undefined;
 
 const EMPTY: ConfigPatch = Object.freeze({ version: 1 });
 const emptyBackup: LegacyBackup = Object.freeze({ settings: null, shortcuts: null });
+export const MAX_LUA_SOURCE_BYTES = 64 * 1024;
 export const EMPTY_PREFERENCES: Preferences = Object.freeze({
   version: 1, backup: emptyBackup, legacy: EMPTY, choice: null, ui: EMPTY, profile: null,
 });
@@ -35,6 +38,11 @@ function object(value: unknown): value is Record<string, unknown> {
 function parse(raw: string | null): unknown {
   if (raw === null) return null;
   try { return JSON.parse(raw); } catch { return null; }
+}
+
+export function isLuaProfileSource(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= MAX_LUA_SOURCE_BYTES &&
+    new TextEncoder().encode(value).byteLength <= MAX_LUA_SOURCE_BYTES;
 }
 
 /** Only materialized, valid legacy fields count; a value equal to a default is not discarded. */
@@ -115,11 +123,25 @@ function decode(raw: string): Preferences | null {
       (data.choice !== null && data.choice !== 'keep' && data.choice !== 'adopt')) return null;
   const legacy = validateConfigV1(data.legacy);
   const ui = validateConfigV1(data.ui);
-  const profile = data.profile === null ? null : validateConfigV1(data.profile);
-  if (!legacy.ok || !ui.ok || (profile && !profile.ok)) return null;
+  if (!legacy.ok || !ui.ok) return null;
+  let profile: Preferences['profile'] = null;
+  if (object(data.profile) && Object.hasOwn(data.profile, 'source')) {
+    // Older builds reject the pair as an unknown DTO and preserve its bytes.
+    const { source, config, disabled } = data.profile;
+    const hasDisabled = Object.hasOwn(data.profile, 'disabled');
+    if (Object.keys(data.profile).length !== (hasDisabled ? 3 : 2) ||
+        (hasDisabled && disabled !== true) || !isLuaProfileSource(source)) return null;
+    const validated = validateConfigV1(config);
+    if (!validated.ok) return null;
+    profile = disabled === true ? { source, config: validated.config, disabled } : { source, config: validated.config };
+  } else if (data.profile !== null) {
+    const validated = validateConfigV1(data.profile);
+    if (!validated.ok) return null;
+    profile = validated.config;
+  }
   return { version: 1, choice: data.choice,
     backup: { settings: data.backup.settings, shortcuts: data.backup.shortcuts },
-    legacy: legacy.config, ui: ui.config, profile: profile?.config ?? null };
+    legacy: legacy.config, ui: ui.config, profile };
 }
 
 /** Unknown or corrupt records are recoverable in memory, never overwritten by this version. */

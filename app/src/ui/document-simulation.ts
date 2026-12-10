@@ -40,7 +40,7 @@ import type {
   SimulationFault,
   SimulationResult,
 } from '../engine/index.ts';
-import { startsOpen } from '../model/component-spec.ts';
+import { isMomentary, isPushable, specOf, startsOpen } from '../model/component-spec.ts';
 import { apparatusKey } from '../model/project.ts';
 import type { CadeRecordModel } from '../model/project.ts';
 import type { Network } from '../editor/network.ts';
@@ -94,9 +94,15 @@ export interface DocumentRun {
   readonly fault: SimulationFault | null;
 }
 
+export type SimulationMode = 'single' | 'all';
+
 /** Estado completo: una corrida activa como máximo y los cortes retenidos. */
 export interface DocumentSimulationState {
+  readonly mode: SimulationMode;
+  /** Dueño en modo single; null en modo all o sin corrida. */
   readonly ownerId: DocumentId | null;
+  /** Participantes congelados al inicio en modo all; vacío en single. */
+  readonly participants: readonly DocumentId[];
   readonly runs: Readonly<Record<DocumentId, DocumentRun>>;
   /** Último corte por documento: el lienzo marca el de la hoja que se mira. */
   readonly faults: Readonly<Record<DocumentId, SimulationFault | null>>;
@@ -130,7 +136,16 @@ export interface RejectedFrame {
 let runSequence = 0;
 
 export function emptySimulation(): DocumentSimulationState {
-  return { ownerId: null, runs: {}, faults: {} };
+  return { mode: 'single', ownerId: null, participants: [], runs: {}, faults: {} };
+}
+
+export function isSimulationActive(state: DocumentSimulationState): boolean {
+  return state.ownerId !== null || state.participants.length > 0;
+}
+
+export function participantIdsOf(state: DocumentSimulationState): readonly DocumentId[] {
+  if (state.mode === 'all') return state.participants;
+  return state.ownerId === null ? [] : [state.ownerId];
 }
 
 export function runOf(state: DocumentSimulationState, documentId: DocumentId | null): DocumentRun | null {
@@ -165,17 +180,12 @@ function withRun(state: DocumentSimulationState, run: DocumentRun): DocumentSimu
   return { ...state, runs: { ...state.runs, [run.documentId]: run } };
 }
 
-/**
- * Arranca la corrida del dueño indicado. Con otra corrida viva no reemplaza
- * nada: este corte admite una sola y el usuario detiene la anterior primero.
- */
-export function beginRun(state: DocumentSimulationState, input: BeginRunInput): DocumentSimulationState {
-  if (state.ownerId !== null) return state;
+function freshRun(documentId: DocumentId, records: CadeRecordModel[]): DocumentRun {
   runSequence += 1;
-  const run: DocumentRun = {
-    documentId: input.documentId,
+  return {
+    documentId,
     token: runSequence,
-    records: input.records,
+    records,
     revision: null,
     snapshot: null,
     accepted: null,
@@ -191,9 +201,42 @@ export function beginRun(state: DocumentSimulationState, input: BeginRunInput): 
     running: false,
     fault: null,
   };
+}
+
+/**
+ * Arranca la corrida del dueño indicado. Con otra corrida viva no reemplaza
+ * nada: este corte admite una sola y el usuario detiene la anterior primero.
+ */
+export function beginRun(state: DocumentSimulationState, input: BeginRunInput): DocumentSimulationState {
+  if (isSimulationActive(state)) return state;
+  const run = freshRun(input.documentId, input.records);
   // Un arranque nuevo olvida el corte retenido: describes el dibujo, no el de antes.
   const faults = { ...state.faults, [input.documentId]: null };
-  return { ownerId: input.documentId, runs: { [input.documentId]: run }, faults };
+  return { mode: 'single', ownerId: input.documentId, participants: [], runs: { [input.documentId]: run }, faults };
+}
+
+export interface BeginAllRunInput {
+  readonly participants: ReadonlyArray<{ readonly documentId: DocumentId; readonly records: CadeRecordModel[] }>;
+}
+
+/**
+ * Arranca una corrida coordinada (corte 4, política a): todos los documentos
+ * participantes como miembros congelados. All-or-none: el llamador sólo la
+ * inicia cuando todos cargaron; el estado queda en "no corriendo" por miembro
+ * hasta que cada load se acepte.
+ */
+export function beginAllRun(state: DocumentSimulationState, input: BeginAllRunInput): DocumentSimulationState {
+  if (isSimulationActive(state)) return state;
+  if (input.participants.length === 0) return state;
+  const runs: Record<DocumentId, DocumentRun> = {};
+  const faults = { ...state.faults };
+  const participants: DocumentId[] = [];
+  for (const p of input.participants) {
+    participants.push(p.documentId);
+    runs[p.documentId] = freshRun(p.documentId, p.records);
+    faults[p.documentId] = null;
+  }
+  return { mode: 'all', ownerId: null, participants, runs, faults };
 }
 
 /** Los registros del dueño cambiaron: la corrida simula el documento vigente. */
@@ -300,20 +343,105 @@ export function withDispatchKey(
   return withRun(state, { ...run, lastDispatchKey: key });
 }
 
-/** El reloj corre sólo para la corrida vigente ya cargada. */
+/** El reloj corre sólo para las corridas cargadas. */
 export function advanceClock(state: DocumentSimulationState, ms: number): DocumentSimulationState {
-  const run = activeRun(state);
-  if (run === null || !run.running || !(ms > 0)) return state;
-  return withRun(state, { ...run, tick: run.tick + ms });
+  if (!(ms > 0) || !isSimulationActive(state)) return state;
+  let next = state;
+  for (const id of participantIdsOf(state)) {
+    const run = runOf(next, id);
+    if (run === null || !run.running) continue;
+    next = withRun(next, { ...run, tick: run.tick + ms });
+  }
+  return next;
 }
 
-/** Detiene la corrida del dueño. Conserva el corte retenido y su registro. */
+/**
+ * Partes que un participante aporta al registro compartido (política a).
+ *
+ * El acoplamiento es bobina → contacto y se identifica por el designador
+ * literal (`apparatusKey`): un contacto cierra con la bobina del mismo nombre
+ * que esté energizada en otro documento. De ahí salen las tres exclusiones:
+ *
+ * - **Sólo bobinas.** El registro transporta acoplamiento, no energía: un 6009
+ *   o un 8018 con el mismo nombre quedan por instancia aunque un frame los
+ *   nombre, porque no tienen contactos que acoplar.
+ * - **Sólo lo que el documento vigente todavía tiene.** Si se renombra la
+ *   bobina, su clave vieja deja de ofrecerse en el acto, sin esperar el frame
+ *   del circuito recargado (`setRunRecords` conserva el paso anterior a
+ *   propósito). Sin esto el renombre no cortaría el vínculo hasta el próximo
+ *   `simulate`.
+ * - **Sólo designadores literales.** Un registro sin designador usa `#id:<id>`
+ *   como clave propia y esos ids se repiten entre documentos: ofrecerlos
+ *   emparejaría registros que CADe no empareja con nadie.
+ */
+function couplingPartsOf(run: DocumentRun): readonly string[] {
+  const accepted = run.accepted;
+  if (accepted === null) return [];
+  const coils = new Set<string>();
+  for (const rec of run.records) {
+    if (rec.kind !== 'component') continue;
+    if (specOf(rec.code).kind !== 'coil') continue;
+    const key = apparatusKey(rec);
+    if (key.startsWith('#')) continue;
+    coils.add(key);
+  }
+  if (coils.size === 0) return [];
+  return accepted.energized.filter((part) => coils.has(part));
+}
+
+/**
+ * Registro compartido (plan 010, corte 4): unión de partes energizadas (bobinas)
+ * de todos los participantes. Solo cruza este registro, no redes ni cables.
+ */
+export function sharedEnergizedParts(state: DocumentSimulationState): ReadonlySet<string> {
+  const out = new Set<string>();
+  if (state.mode !== 'all') return out;
+  for (const id of state.participants) {
+    const run = runOf(state, id);
+    if (run === null) continue;
+    for (const part of couplingPartsOf(run)) out.add(part);
+  }
+  return out;
+}
+
+/**
+ * Partes energizadas externas para un participante: el registro global menos
+ * nada, porque el contacto local debe responder al estado global. (El solver
+ * usa esto sólo para cerrar contactos; la energía local la calcula él.)
+ */
+export function externalEnergizedFor(
+  state: DocumentSimulationState,
+  documentId: DocumentId,
+): ReadonlySet<string> {
+  if (state.mode !== 'all') return new Set();
+  const out = new Set<string>();
+  for (const id of state.participants) {
+    if (id === documentId) continue;
+    const run = runOf(state, id);
+    if (run === null) continue;
+    for (const part of couplingPartsOf(run)) out.add(part);
+  }
+  // También incluye los propios energizados aceptados? No: el solver ya los
+  // calcula localmente. Los externos son los de OTROS documentos.
+  return out;
+}
+
+/** Detiene la corrida. En modo all, cualquier fin detiene TODO el conjunto. */
 export function endRun(state: DocumentSimulationState, documentId: DocumentId): DocumentSimulationState {
   const run = runOf(state, documentId);
   if (run === null) return state;
+  if (state.mode === 'all') {
+    return { ...state, mode: 'single', ownerId: null, participants: [], runs: {} };
+  }
   const runs = { ...state.runs };
   delete runs[documentId];
   return { ...state, ownerId: state.ownerId === documentId ? null : state.ownerId, runs };
+}
+
+/** Detiene el conjunto coordinado completo. */
+export function endAllRuns(state: DocumentSimulationState): DocumentSimulationState {
+  if (!isSimulationActive(state)) return state;
+  return { ...state, mode: 'single', ownerId: null, participants: [], runs: {} };
 }
 
 /** Cierra el dueño: se lleva su corrida y su corte retenido. */
@@ -333,6 +461,66 @@ export function clearRetainedFault(
   if (current === undefined || current === null) return state;
   return { ...state, faults: { ...state.faults, [documentId]: null } };
 }
+
+/** Propagación de operador (plan 010, corte 4, política a): 8008 mantenido. */
+export interface OperatorPropagation {
+  readonly documentId: DocumentId;
+  readonly recordId: number;
+  readonly pressed: boolean;
+}
+
+/**
+ * Calcula asignaciones de estado para interruptores mantenidos (8008-8011)
+ * con el mismo designador literal no vacío y el mismo código, en los OTROS
+ * participantes de una corrida "todos". No propaga en modo single, ni para
+ * etiquetas vacías, ni para tipos incompatibles/momentáneos.
+ */
+export function propagateMaintainedSwitch(
+  state: DocumentSimulationState,
+  source: {
+    readonly documentId: DocumentId;
+    readonly records: readonly CadeRecordModel[];
+    readonly recordId: number;
+    readonly pressed: boolean;
+  },
+): OperatorPropagation[] {
+  if (state.mode !== 'all') return [];
+  if (!state.participants.includes(source.documentId)) return [];
+  const sourceRec = source.records.find((r) => r.id === source.recordId);
+  if (!sourceRec || sourceRec.kind !== 'component') return [];
+  if (!isPushable(sourceRec.code) || isMomentary(sourceRec.code)) return [];
+  const designator = sourceRec.designator;
+  if (designator === '') return [];
+  const out: OperatorPropagation[] = [];
+  for (const participantId of state.participants) {
+    if (participantId === source.documentId) continue;
+    const run = runOf(state, participantId);
+    if (!run) continue;
+    for (const rec of run.records) {
+      if (rec.kind !== 'component') continue;
+      if (rec.code !== sourceRec.code) continue;
+      if (rec.designator !== designator) continue;
+      out.push({ documentId: participantId, recordId: rec.id, pressed: source.pressed });
+    }
+  }
+  return out;
+}
+
+/** Aplica una asignación de estado (pulsado/no pulsado) a un registro. */
+export function applyPressedState(
+  state: DocumentSimulationState,
+  documentId: DocumentId,
+  recordId: number,
+  pressed: boolean,
+): DocumentSimulationState {
+  return updateRun(state, documentId, (run) => {
+    const has = run.pressed.includes(recordId);
+    if (pressed === has) return run;
+    const next = pressed ? [...run.pressed, recordId] : run.pressed.filter((id) => id !== recordId);
+    return { ...run, pressed: next };
+  });
+}
+
 
 /** Estado por defecto de una protección: sin entrada, manda su código. */
 export function protectionStateOf(code: number, state?: 'closed' | 'open'): 'closed' | 'open' {
@@ -367,17 +555,20 @@ export function pressedDevicesOf(
 }
 
 /** Combinación de entradas que dispara un `simulate` nuevo. */
-export function dispatchKeyOf(run: DocumentRun): string {
+export function dispatchKeyOf(run: DocumentRun, externalEnergized?: ReadonlySet<string>): string {
+  const external = externalEnergized && externalEnergized.size > 0 ? [...externalEnergized].sort() : [];
   return JSON.stringify({
     pressed: [...pressedDevicesOf(run.snapshot, run.pressed)].sort(),
     positions: changeoverPositions(run.records, run.protections, { ...run.changeovers }),
     protections: [...openProtectionsOf(run.records, run.protections)].sort((a, b) => a - b),
+    external,
   });
 }
 
 /** Entradas del contrato para el paso vigente del dueño. */
-export function simulationInputsOf(run: DocumentRun): SimInputs {
+export function simulationInputsOf(run: DocumentRun, externalEnergized?: ReadonlySet<string>): SimInputs {
   const plan = timerPlanOf(run);
+  const external = externalEnergized && externalEnergized.size > 0 ? [...externalEnergized].sort() : undefined;
   return {
     pressed: [...pressedDevicesOf(run.snapshot, run.pressed)],
     protections: {},
@@ -387,6 +578,7 @@ export function simulationInputsOf(run: DocumentRun): SimInputs {
     reset: [],
     initialEnergized: [...run.latched],
     maxIterations: undefined,
+    ...(external ? { externalEnergized: external } : {}),
   };
 }
 

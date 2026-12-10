@@ -121,7 +121,9 @@ export function runSimulation(input: SimulationRunInput): SimulationRunOutcome {
     initialEnergized: new Set(inputs.initialEnergized),
     timers: new Map(Object.entries(inputs.timers)),
     latched: new Set(inputs.latched),
+    reset: new Set(inputs.reset),
     maxIterations: inputs.maxIterations,
+    externalEnergized: new Set(inputs.externalEnergized ?? []),
   });
   const fault = detectFaults(built.netlist, state);
   const directions = motorDirections(built, state);

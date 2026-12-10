@@ -1,5 +1,5 @@
 import type { ComponentProps, JSX } from 'react';
-import { useSyncExternalStore } from 'react';
+import { useRef, useSyncExternalStore } from 'react';
 import { Switch as SwitchPrimitive } from 'radix-ui';
 import { cn } from 'cn';
 import { Button } from '@/components/ui/button';
@@ -29,6 +29,8 @@ import {
   type WireWidth,
 } from './settings.ts';
 import type { CableHandling } from '../editor/wiring/cable-move.ts';
+import type { LuaConfigRuntimeFactory } from '../config/lua-profile-workflow.ts';
+import { LuaProfileSettings, closeLuaEditor, type LuaEditorSession } from './LuaProfileSettings.tsx';
 import { resumeMotorHum } from './motor-hum.ts';
 
 /**
@@ -63,14 +65,20 @@ function Switch({ className, ...props }: ComponentProps<typeof SwitchPrimitive.R
 export function SettingsDrawer({
   open,
   onOpenChange,
+  createLuaRuntime,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  createLuaRuntime?: LuaConfigRuntimeFactory;
 }): JSX.Element {
   const settings = useSyncExternalStore(subscribeSettings, getSettings, getSettings);
+  const luaEditor = useRef<LuaEditorSession>({ workflow: null, revision: 0 });
 
   return (
-    <Drawer open={open} onOpenChange={onOpenChange}>
+    <Drawer open={open} onOpenChange={(next) => {
+      if (import.meta.env.DEV && !next) closeLuaEditor(luaEditor.current);
+      onOpenChange(next);
+    }}>
       <DrawerOverlay />
       <DrawerContent initialFocus="content">
         <DrawerHeader>
@@ -224,6 +232,9 @@ export function SettingsDrawer({
               </FieldContent>
             </Field>
           </FieldSet>
+          {import.meta.env.DEV && open && createLuaRuntime && (
+            <LuaProfileSettings createRuntime={createLuaRuntime} session={luaEditor} />
+          )}
 
           <Separator />
 

@@ -193,6 +193,8 @@ import {
 import {
   activeRun,
   advanceClock,
+  applyPressedState,
+  beginAllRun,
   beginRun,
   clearAccepted,
   clearRetainedFault,
@@ -200,12 +202,17 @@ import {
   dispatchKeyOf,
   DocumentSessions,
   emptySimulation,
+  endAllRuns,
   endRun,
+  externalEnergizedFor,
   frameAccepted,
   frameFailed,
   isCurrentRun,
+  isSimulationActive,
   loadAccepted,
   openProtectionsOf,
+  participantIdsOf,
+  propagateMaintainedSwitch,
   protectionStateOf,
   retainedFaultOf,
   runOf,
@@ -271,6 +278,7 @@ import { Toaster } from '@/components/ui/sonner';
 import { cableConflict } from './cable-toast.ts';
 import { AboutDialog } from './AboutDialog.tsx';
 import { SettingsDrawer } from './SettingsDrawer.tsx';
+import type { LuaConfigRuntimeFactory } from '../config/lua-profile-workflow.ts';
 import { ProjectSettingsDialog } from './ProjectSettingsDialog.tsx';
 import { TitleBlockDialog } from './TitleBlockDialog.tsx';
 import { ShortcutsDialog } from './ShortcutsDialog.tsx';
@@ -450,9 +458,10 @@ export interface AppProps {
    * terminación confirmada. No hay fallback: si está presente, manda.
    */
   managed?: { factory: ManagedExecutorFactory; timeoutMs: number };
+  createLuaRuntime?: LuaConfigRuntimeFactory;
 }
 
-export function App({ executor, managed }: AppProps = {}): JSX.Element {
+export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX.Element {
   /**
    * Sesiones de simulación por dueño. Cada documento recibe la suya —y su propia
    * red comprometida— cuando se simula por primera vez: dos dibujos idénticos
@@ -519,12 +528,15 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
    * estado de A nunca se dibuja en B, ni siquiera con dibujos idénticos.
    */
   const run = activeRun(simulationState);
+  const allMode = simulationState.mode === 'all';
   const runOwnerId = run?.documentId ?? null;
   const runDocument = runOwnerId === null ? null : (documents.byId[runOwnerId] ?? null);
-  const runName = runDocument?.name ?? '';
+  const runName = allMode
+    ? `${simulationState.participants.length} documentos`
+    : (runDocument?.name ?? '');
   const shownRun = runOf(simulationState, documentId);
-  /** Hay una corrida en curso en algún documento: gobierna el único Play/Stop. */
-  const runActive = run !== null;
+  /** Hay una corrida en curso (single o todos): gobierna el único Play/Stop. */
+  const runActive = isSimulationActive(simulationState);
   /** El documento visible está simulando: gobierna edición, lienzo y controles. */
   const running = shownRun?.running ?? false;
   const snapshot = shownRun?.snapshot ?? null;
@@ -697,32 +709,45 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
 
   /**
    * Cierra la corrida del dueño: invalida su sesión, cancela sus pulsos y deja el
-   * registro cerrado con su motivo. No toca otros documentos.
+   * registro cerrado con su motivo. En modo all detiene TODO el conjunto.
    */
   const finishRun = useCallback(
     (ownerId: DocumentId, reason: 'detenido' | 'falla' | 'transporte') => {
-      if (runOf(simulationRef.current, ownerId) === null) return;
-      sessions.sessionFor(ownerId).stop();
+      const current = simulationRef.current;
+      if (runOf(current, ownerId) === null) return;
+      const ids = current.mode === 'all' ? [...current.participants] : [ownerId];
+      for (const id of ids) sessions.sessionFor(id).stop();
       updateSimulation((state) => endRun(state, ownerId));
       // El registro cierra con su propio motivo. La fila de la falla se escribió
       // antes, en el observador; `endLog` es idempotente, así que un segundo
       // cierre no reescribe el motivo real.
-      updateDoc(ownerId, (doc) => {
-        const log = endLog(doc.eventLog, reason, performance.now());
-        return log === doc.eventLog ? doc : { ...doc, eventLog: log };
-      });
+      for (const id of ids) {
+        updateDoc(id, (doc) => {
+          const log = endLog(doc.eventLog, reason, performance.now());
+          return log === doc.eventLog ? doc : { ...doc, eventLog: log };
+        });
+      }
       clearPulses();
     },
     [sessions, updateSimulation, updateDoc, clearPulses],
   );
 
-  /** La parada pedida por el usuario sobre la corrida vigente. */
+  /** La parada pedida por el usuario sobre la corrida vigente (single o todos). */
   const stopSimulation = useCallback((): void => {
-    const ownerId = simulationRef.current.ownerId;
-    if (ownerId === null) return;
-    finishRun(ownerId, 'detenido');
+    const current = simulationRef.current;
+    if (!isSimulationActive(current)) return;
+    const ids = participantIdsOf(current);
+    for (const id of ids) sessions.sessionFor(id).stop();
+    updateSimulation((state) => endAllRuns(state));
+    for (const id of ids) {
+      updateDoc(id, (doc) => {
+        const log = endLog(doc.eventLog, 'detenido', performance.now());
+        return log === doc.eventLog ? doc : { ...doc, eventLog: log };
+      });
+    }
+    clearPulses();
     cue('simulación detiene');
-  }, [finishRun]);
+  }, [sessions, updateSimulation, updateDoc, clearPulses]);
 
 
   /**
@@ -962,14 +987,16 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
 
   /**
    * Pide cerrar una pestaña. Un documento sucio no se descarta por su cuenta: se
-   * abre la decisión Guardar / Descartar / Cancelar sobre ESA pestaña. El dueño
-   * de la corrida no se cierra: primero se detiene su simulación.
+   * abre la decisión Guardar / Descartar / Cancelar sobre ESA pestaña. Un
+   * participante de la simulación no se cierra: primero se detiene.
    */
   const requestClose = useCallback(
     (id: DocumentId): void => {
       const target = documentById(documentsRef.current, id);
       if (target === null) return;
-      if (simulationRef.current.ownerId === id) {
+      const sim = simulationRef.current;
+      const isParticipant = sim.ownerId === id || (sim.mode === 'all' && sim.participants.includes(id));
+      if (isParticipant) {
         flash('no se puede cerrar el documento en simulación: detené la simulación primero', 'rechazo');
         return;
       }
@@ -1860,81 +1887,74 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   const timerReady = step === null ? NO_TIMER_READY : step.timerReady;
 
   /**
-   * Despacha el `simulate` contra la sesión DEL DUEÑO: el resultado viaja por el
-   * contrato versionado y sólo se aplica si la corrida (documento + token) sigue
-   * siendo la vigente. Re-despacha cuando cambian las entradas (pulsador,
-   * conmutador, protecciones) y no se haya despachado ya para esa combinación
-   * exacta. Los registros son los del dueño: mirar otra pestaña no cambia qué se
-   * simula.
+   * Despacha `simulate` por participante (single o todos). En modo all cada
+   * participante lleva su propio registro externo (bobinas de los otros) para
+   * el acople por designador (plan 010, corte 4).
    */
   useEffect(() => {
-    const current = activeRun(simulationState);
-    if (current === null || !current.running || current.snapshot === null) return;
-    const runKey = dispatchKeyOf(current);
-    if (current.lastDispatchKey === runKey) return;
-    const ownerId = current.documentId;
-    const token = current.token;
-    // El cambio de protecciones abiertas invalida el circuito: `ensureLoad`
-    // recarga sólo cuando la clave (documento + protecciones) cambió.
-    const openRecords = openProtectionsOf(current.records, current.protections);
-    const inputs = simulationInputsOf(current);
-    // La clave se consume antes de esperar: un re-render con la misma clave no
-    // re-despacha, y un paro o un cambio de entradas sí descartan la respuesta.
-    updateSimulation((state) => withDispatchKey(state, ownerId, token, runKey));
-    const session = sessions.sessionFor(ownerId);
-    void (async () => {
-      const loadOutcome = await session.ensureLoad({ records: current.records, openRecords });
-      if (!isCurrentRun(simulationRef.current, ownerId, token)) return;
-      if (!loadOutcome.ok) {
-        updateSimulation((state) => clearAccepted(state, ownerId, token));
-        return;
-      }
-      updateSimulation((state) =>
-        loadAccepted(state, {
-          documentId: ownerId,
-          token,
-          revision: loadOutcome.revision,
-          snapshot: loadOutcome.snapshot,
-        }),
-      );
-      const outcome = await session.simulate({ records: current.records, openRecords, inputs });
-      if (!isCurrentRun(simulationRef.current, ownerId, token)) return;
-      if (outcome.ok) {
+    const simState = simulationState;
+    const ids = participantIdsOf(simState);
+    for (const ownerId of ids) {
+      const current = runOf(simState, ownerId);
+      if (current === null || !current.running || current.snapshot === null) continue;
+      const external = externalEnergizedFor(simState, ownerId);
+      const runKey = dispatchKeyOf(current, external);
+      if (current.lastDispatchKey === runKey) continue;
+      const token = current.token;
+      const openRecords = openProtectionsOf(current.records, current.protections);
+      const inputs = simulationInputsOf(current, external);
+      updateSimulation((state) => withDispatchKey(state, ownerId, token, runKey));
+      const session = sessions.sessionFor(ownerId);
+      void (async () => {
+        const loadOutcome = await session.ensureLoad({ records: current.records, openRecords });
+        if (!isCurrentRun(simulationRef.current, ownerId, token)) return;
+        if (!loadOutcome.ok) {
+          updateSimulation((state) => clearAccepted(state, ownerId, token));
+          return;
+        }
         updateSimulation((state) =>
-          frameAccepted(state, { documentId: ownerId, token, revision: outcome.revision, result: outcome.result }),
+          loadAccepted(state, {
+            documentId: ownerId,
+            token,
+            revision: loadOutcome.revision,
+            snapshot: loadOutcome.snapshot,
+          }),
         );
-        return;
-      }
-      // La caída de transporte de la corrida VIGENTE la termina (y cierra su
-      // registro con ese motivo); un rechazo del motor sólo retira el paso. Una
-      // respuesta vieja no hace ninguna de las dos cosas: `isCurrentRun` ya la
-      // descartó más arriba.
-      if (outcome.transportFailed) {
-        finishRun(ownerId, 'transporte');
-        return;
-      }
-      updateSimulation((state) =>
-        frameFailed(state, { documentId: ownerId, token, transportFailed: false }),
-      );
-    })();
+        const outcome = await session.simulate({ records: current.records, openRecords, inputs });
+        if (!isCurrentRun(simulationRef.current, ownerId, token)) return;
+        if (outcome.ok) {
+          updateSimulation((state) =>
+            frameAccepted(state, { documentId: ownerId, token, revision: outcome.revision, result: outcome.result }),
+          );
+          return;
+        }
+        if (outcome.transportFailed) {
+          finishRun(ownerId, 'transporte');
+          return;
+        }
+        updateSimulation((state) =>
+          frameFailed(state, { documentId: ownerId, token, transportFailed: false }),
+        );
+      })();
+    }
   }, [simulationState, sessions, updateSimulation, finishRun]);
 
   /**
-   * Paso **ya aceptado** del dueño de la corrida, con lo que necesita el audio,
-   * el registro y los avisos. Se calcula desde la corrida y no desde la pestaña
-   * visible: un corte de A sigue siendo de A aunque se esté mirando B.
+   * Paso **ya aceptado** para audio/avisos. En modo single es el dueño; en
+   * modo all es el documento visible (si participa y corre).
    */
   const runFrame = useMemo(() => {
-    if (run === null || !run.running || run.accepted === null) return null;
+    const source = allMode ? shownRun : run;
+    if (source === null || !source.running || source.accepted === null) return null;
     return {
-      documentId: run.documentId,
-      token: run.token,
-      records: run.records,
-      state: run.accepted,
-      tripped: run.tripped,
-      fault: run.fault,
+      documentId: source.documentId,
+      token: source.token,
+      records: source.records,
+      state: source.accepted,
+      tripped: source.tripped,
+      fault: source.fault,
     };
-  }, [run]);
+  }, [allMode, run, shownRun]);
 
   /**
    * Estado retenido del paso anterior: se avanza en un efecto, no durante el
@@ -2389,6 +2409,93 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
   };
 
   /**
+   * Simular todos los documentos (plan 010, corte 4): arranca todos los
+   * documentos abiertos como participantes congelados. All-or-none: si alguno
+   * no carga, no se publica ningún paso y no queda corrida a medias.
+   */
+  const startAllSimulation = async (): Promise<void> => {
+    const docs = documentsRef.current;
+    const ids = docs.ids;
+    if (ids.length === 0) return;
+    if (isSimulationActive(simulationRef.current)) {
+      flash('hay una simulación en curso; detenela primero', 'rechazo');
+      return;
+    }
+    if (startingRef.current) return;
+    const participants: Array<{ id: DocumentId; records: CadeRecordModel[]; name: string; project: ReturnType<typeof projectOf> & object }> = [];
+    for (const id of ids) {
+      const doc = docs.byId[id];
+      if (!doc) continue;
+      const p = projectOf(doc.state);
+      if (!p) {
+        flash(`no se puede simular todos: «${doc.name}» no tiene alimentación`, 'error');
+        return;
+      }
+      participants.push({ id, records: p.records, name: doc.name, project: p });
+    }
+    if (participants.length === 0) return;
+    startingRef.current = true;
+    const begun = updateSimulation((state) =>
+      beginAllRun(state, { participants: participants.map((p) => ({ documentId: p.id, records: p.records })) }),
+    );
+    if (begun.mode !== 'all') {
+      startingRef.current = false;
+      return;
+    }
+    const startedIds = participants.map((p) => p.id);
+    const failAll = (_ownerName: string, reason: string): void => {
+      for (const id of startedIds) {
+        const session = sessions.sessionFor(id);
+        session.stop();
+      }
+      updateSimulation((state) => endAllRuns(state));
+      for (const id of startedIds) {
+        updateDoc(id, (doc) => {
+          const log = endLog(doc.eventLog, 'falla', performance.now());
+          return log === doc.eventLog ? doc : { ...doc, eventLog: log };
+        });
+      }
+      clearPulses();
+      flash(reason, 'error');
+    };
+    try {
+      setFaultDialog(null);
+      setFocusMark(null);
+      // Cargar todos antes de publicar ninguno (all-or-none).
+      const loaded: Array<{ id: DocumentId; token: number; revision: number; snapshot: import('../engine/index.ts').CircuitSnapshot; records: CadeRecordModel[]; name: string }> = [];
+      for (const p of participants) {
+        const run = runOf(simulationRef.current, p.id);
+        if (!run) { failAll(p.name, `no se pudo iniciar la simulación de «${p.name}»`); return; }
+        const token = run.token;
+        setFaultMarkRevision((prev) => withoutFaultMark(prev, p.id));
+        const openRecords = openProtectionsOf(p.records, run.protections);
+        const net = buildNetwork(p.records, 'app');
+        sessions.setNetwork(p.id, net);
+        const session = sessions.sessionFor(p.id);
+        const epochBefore = session.currentEpoch;
+        const outcome = await session.ensureLoad({ records: p.records, openRecords });
+        if (!isCurrentRun(simulationRef.current, p.id, token) || simulationRef.current.mode !== 'all') return;
+        if (session.currentEpoch > epochBefore + 1) { failAll(p.name, `la simulación de «${p.name}» fue invalidada`); return; }
+        if (!outcome.ok) { failAll(p.name, `no se pudo cargar «${p.name}» para simular todos`); return; }
+        loaded.push({ id: p.id, token, revision: outcome.revision, snapshot: outcome.snapshot, records: p.records, name: p.name });
+      }
+      // Publicar todos juntos.
+      for (const item of loaded) {
+        if (!isCurrentRun(simulationRef.current, item.id, item.token) || simulationRef.current.mode !== 'all') return;
+        updateSimulation((state) => loadAccepted(state, { documentId: item.id, token: item.token, revision: item.revision, snapshot: item.snapshot }));
+        updateDoc(item.id, (doc) => ({
+          ...doc,
+          eventLog: beginLog(performance.now(), { energized: [], tripped: [], fault: null }),
+          eventLogHash: drawingHash(doc.state.text),
+        }));
+      }
+      cue('simulación inicia');
+    } finally {
+      startingRef.current = false;
+    }
+  };
+
+  /**
    * El único Play/Stop actúa sobre LA CORRIDA, no sobre la pestaña visible: con
    * A simulando y B a la vista, el control detiene a A.
    */
@@ -2396,7 +2503,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
     // El botón es un gesto real: sirve para desbloquear el audio aunque el
     // usuario haya llegado hasta acá sin tocar nada más.
     unlockAudio();
-    if (simulationRef.current.ownerId !== null) {
+    if (isSimulationActive(simulationRef.current)) {
       stopSimulation();
       return;
     }
@@ -2522,8 +2629,15 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
         if (isMomentary(code)) {
           strikeMomentary(id, code);
         } else {
+          const before = runOf(simulationRef.current, documentId);
+          const nextPressed = !(before?.pressed.includes(id) ?? false);
           change((run) => ({ ...run, pressed: [...applyClick([...run.pressed], id, code)] }));
           cue('accionar');
+          const simNow = simulationRef.current;
+          if (simNow.mode === 'all') {
+            const props = propagateMaintainedSwitch(simNow, { documentId, records, recordId: id, pressed: nextPressed });
+            for (const p of props) updateSimulation((s) => applyPressedState(s, p.documentId, p.recordId, p.pressed));
+          }
         }
         return true;
       }
@@ -3286,6 +3400,17 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
                     {runActive ? 'Detener simulación' : 'Simular documento'}
                     <span className="ml-auto pl-4 font-mono text-[11px] text-muted-foreground">espacio</span>
                   </MenubarItem>
+                  {!runActive && documents.ids.length > 1 && (
+                    <MenubarItem
+                      onSelect={() => {
+                        unlockAudio();
+                        void startAllSimulation();
+                      }}
+                    >
+                      <PlayIcon />
+                      Simular todos los documentos
+                    </MenubarItem>
+                  )}
                 </MenubarGroup>
               </MenubarContent>
             </MenubarMenu>
@@ -3325,12 +3450,13 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
             <span
               role="status"
               data-run-document={runOwnerId ?? undefined}
+              data-run-mode={allMode ? 'all' : 'single'}
               aria-label={`Simulación en curso en «${runName}»`}
               title={`Simulación en curso en «${runName}»`}
               className="flex h-[18px] max-w-[190px] shrink-0 items-center gap-1 rounded-[min(var(--radius-sm),4px)] border border-border bg-muted/70 px-1.5 font-mono text-[10.5px] whitespace-nowrap text-muted-foreground"
             >
               <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-wire" />
-              <span className="shrink-0">{run?.running ? 'simulando' : 'iniciando'}</span>
+              <span className="shrink-0">{(allMode ? participantIdsOf(simulationState).some((id) => runOf(simulationState, id)?.running) : run?.running) ? 'simulando' : 'iniciando'}</span>
               <span className="truncate text-foreground">{runName}</span>
             </span>
           )}
@@ -3752,7 +3878,7 @@ export function App({ executor, managed }: AppProps = {}): JSX.Element {
         }}
       />
 
-      <SettingsDrawer open={settingsOpen} onOpenChange={setSettingsOpen} />
+      <SettingsDrawer open={settingsOpen} onOpenChange={setSettingsOpen} createLuaRuntime={createLuaRuntime} />
       <ProjectSettingsDialog
         open={projectSettingsOpen}
         onOpenChange={setProjectSettingsOpen}

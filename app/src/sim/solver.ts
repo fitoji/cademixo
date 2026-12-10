@@ -123,6 +123,12 @@ export interface SimOptions {
   latched?: ReadonlySet<string>;
   /** Bobinas biestables que se resetean en este paso. */
   reset?: ReadonlySet<string>;
+  /**
+   * Aparatos energizados por un registro compartido externo (corte 4, plan 010):
+   * una bobina energizada en otro documento cierra los contactos del mismo
+   * designador en este. No aporta energía local: sólo cierra contactos.
+   */
+  externalEnergized?: ReadonlySet<string>;
 }
 
 function setKey(set: ReadonlySet<string>): string {
@@ -134,6 +140,7 @@ export function simulate(circuit: Circuit, options: SimOptions = {}): SimState {
   const maxIterations = options.maxIterations ?? MAX_ITERATIONS;
   const { devices, supply } = circuit;
   const [live, ret] = supply;
+  const externalEnergized = options.externalEnergized ?? new Set<string>();
 
   const byPart = new Map<string, SimDevice[]>();
   for (const device of devices) {
@@ -162,7 +169,7 @@ export function simulate(circuit: Circuit, options: SimOptions = {}): SimState {
             const ts = options.timers?.get(device.part);
             const onReady = ts?.onReady ?? false;
             const offReady = ts?.offReady ?? false;
-            const coilOn = energized.has(device.part);
+            const coilOn = energized.has(device.part) || externalEnergized.has(device.part);
             if (device.timer === 'on') {
               // Conexión: cierra tras el retardo.
               if (coilOn && onReady) closed.add(device.id);
@@ -173,7 +180,7 @@ export function simulate(circuit: Circuit, options: SimOptions = {}): SimState {
             } else {
               if (coilOn ? onReady : offReady) closed.add(device.id);
             }
-          } else if (energized.has(device.part)) {
+          } else if (energized.has(device.part) || externalEnergized.has(device.part)) {
             closed.add(device.id);
           }
           break;
@@ -182,7 +189,7 @@ export function simulate(circuit: Circuit, options: SimOptions = {}): SimState {
             const ts = options.timers?.get(device.part);
             const onReady = ts?.onReady ?? false;
             const offReady = ts?.offReady ?? false;
-            const coilOn = energized.has(device.part);
+            const coilOn = energized.has(device.part) || externalEnergized.has(device.part);
             if (device.timer === 'on') {
               if (coilOn ? !onReady : true) closed.add(device.id);
             } else if (device.timer === 'off') {
@@ -190,7 +197,7 @@ export function simulate(circuit: Circuit, options: SimOptions = {}): SimState {
             } else {
               if (coilOn ? !onReady : !offReady) closed.add(device.id);
             }
-          } else if (!energized.has(device.part)) {
+          } else if (!(energized.has(device.part) || externalEnergized.has(device.part))) {
             closed.add(device.id);
           }
           break;

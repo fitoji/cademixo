@@ -256,3 +256,28 @@ test('inversión de giro: dos bobinas enclavadas no pueden estar activas a la ve
   assert.equal(cruzado.energized.has('KM1'), true);
   assert.equal(cruzado.energized.has('KM2'), false, 'el NC cruzado impide ambos sentidos');
 });
+
+test('registro compartido externo: una bobina energizada afuera cierra el contacto local del mismo designador', () => {
+  // Solo hay un contacto NA y una lámpara: sin bobina local, la lámpara no enciende.
+  // Si el mismo designador está energizado en otro documento (registro compartido),
+  // el contacto cierra y la lámpara enciende, pero no se "inventa" energía local.
+  const circuit: Circuit = {
+    supply: [FASE, NEUTRO],
+    devices: [
+      { id: 'k1', kind: 'contactNO', a: FASE, b: 2, part: 'K1' },
+      { id: 'h1', kind: 'lamp', a: 2, b: NEUTRO, part: 'H1' },
+    ],
+  };
+
+  const sinExterno = simulate(circuit);
+  assert.equal(sinExterno.loads.has('h1'), false);
+  assert.equal(sinExterno.energized.has('K1'), false);
+
+  const conExterno = simulate(circuit, { externalEnergized: new Set(['K1']) });
+  assert.equal(conExterno.loads.has('h1'), true, 'el contacto cierra por el registro compartido');
+  assert.equal(conExterno.energized.has('K1'), false, 'la bobina no está energizada en este circuito');
+
+  // Un designador distinto no cruza el vínculo.
+  const otroNombre = simulate(circuit, { externalEnergized: new Set(['K_OTRO']) });
+  assert.equal(otroNombre.loads.has('h1'), false);
+});

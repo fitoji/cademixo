@@ -5,19 +5,27 @@ import {
   TIMER_DELAY_MS,
   advanceClock,
   activeRun,
+  applyPressedState,
+  beginAllRun,
   beginRun,
   clearAccepted,
   closeOwner,
   dispatchKeyOf,
   emptySimulation,
+  endAllRuns,
   endRun,
+  externalEnergizedFor,
   frameAccepted,
   frameFailed,
   isCurrentRun,
+  isSimulationActive,
   loadAccepted,
   openProtectionsOf,
+  participantIdsOf,
+  propagateMaintainedSwitch,
   runOf,
   retainedFaultOf,
+  sharedEnergizedParts,
   setRunRecords,
   simulationInputsOf,
   timerPlanOf,
@@ -25,6 +33,7 @@ import {
   withDispatchKey,
   type DocumentSimulationState,
 } from '../src/ui/document-simulation.ts';
+import { apparatusKey } from '../src/model/project.ts';
 import type { CadeRecordModel } from '../src/model/project.ts';
 import type {
   CircuitSnapshot,
@@ -502,4 +511,300 @@ test('cerrar el dueño invalida la generación de su sesión', () => {
   } finally {
     sessions.clear();
   }
+});
+
+
+// --- Plan 010, corte 4 (política a): registro compartido de designadores ---
+
+test('beginAllRun congela participantes y rechaza si ya hay corrida', () => {
+  const state = beginAllRun(emptySimulation(), {
+    participants: [
+      { documentId: 'doc-a', records: recordsA },
+      { documentId: 'doc-b', records: recordsB },
+    ],
+  });
+  assert.equal(state.mode, 'all');
+  assert.deepEqual(state.participants, ['doc-a', 'doc-b']);
+  assert.equal(state.ownerId, null);
+  assert.equal(isSimulationActive(state), true);
+  assert.deepEqual(participantIdsOf(state), ['doc-a', 'doc-b']);
+  assert.ok(runOf(state, 'doc-a'));
+  assert.ok(runOf(state, 'doc-b'));
+  assert.notEqual(runOf(state, 'doc-a')!.token, runOf(state, 'doc-b')!.token);
+
+  // No reemplaza una corrida viva.
+  const again = beginAllRun(state, { participants: [{ documentId: 'doc-c', records: recordsA }] });
+  assert.equal(again, state);
+  // Tampoco un single puede pisar el all.
+  const single = beginRun(state, { documentId: 'doc-c', records: recordsA });
+  assert.equal(single, state);
+});
+
+test('beginAllRun no arranca con cero participantes', () => {
+  const empty = emptySimulation();
+  const state = beginAllRun(empty, { participants: [] });
+  assert.equal(state, empty);
+});
+
+test('en modo all un fallo/fin de un participante detiene TODO el conjunto', () => {
+  const started = beginAllRun(emptySimulation(), {
+    participants: [
+      { documentId: 'doc-a', records: recordsA },
+      { documentId: 'doc-b', records: recordsB },
+    ],
+  });
+  // Fin por fallo de transporte de uno solo.
+  const ended = endRun(started, 'doc-a');
+  assert.equal(isSimulationActive(ended), false);
+  assert.deepEqual(ended.participants, []);
+  assert.equal(runOf(ended, 'doc-a'), null);
+  assert.equal(runOf(ended, 'doc-b'), null, 'el otro también se detiene');
+
+  // endAllRuns idem.
+  const endedAll = endAllRuns(started);
+  assert.equal(isSimulationActive(endedAll), false);
+  assert.equal(runOf(endedAll, 'doc-a'), null);
+});
+
+test('en modo all las respuestas viejas se rechazan por token aunque la revisión coincida', () => {
+  let state = beginAllRun(emptySimulation(), {
+    participants: [
+      { documentId: 'doc-a', records: recordsA },
+      { documentId: 'doc-b', records: recordsB },
+    ],
+  });
+  const tokA = runOf(state, 'doc-a')!.token;
+  const tokB = runOf(state, 'doc-b')!.token;
+  state = loadAccepted(state, { documentId: 'doc-a', token: tokA, revision: 1, snapshot: snapshotOf() });
+  state = loadAccepted(state, { documentId: 'doc-b', token: tokB, revision: 1, snapshot: snapshotOf() });
+
+  // Respuesta vieja de A (token inventado) no pisa.
+  const stale = frameAccepted(state, { documentId: 'doc-a', token: tokA + 999, revision: 1, result: resultOf(['X']) });
+  assert.equal(stale, state);
+});
+
+test('registro compartido: externalEnergizedFor suma las bobinas energizadas de OTROS participantes', () => {
+  // El aporte al registro se deriva de las bobinas del documento vigente.
+  const coilA: CadeRecordModel[] = [record(4, 9000, '-K_TEST')];
+  let state = beginAllRun(emptySimulation(), {
+    participants: [
+      { documentId: 'doc-a', records: coilA },
+      { documentId: 'doc-b', records: recordsB },
+    ],
+  });
+  const tokA = runOf(state, 'doc-a')!.token;
+  const tokB = runOf(state, 'doc-b')!.token;
+  state = loadAccepted(state, { documentId: 'doc-a', token: tokA, revision: 1, snapshot: snapshotOf(device('1:0', '-K_TEST')) });
+  state = loadAccepted(state, { documentId: 'doc-b', token: tokB, revision: 1, snapshot: snapshotOf() });
+  state = frameAccepted(state, { documentId: 'doc-a', token: tokA, revision: 1, result: resultOf(['-K_TEST']) });
+
+  assert.deepEqual([...sharedEnergizedParts(state)], ['-K_TEST']);
+  assert.deepEqual([...externalEnergizedFor(state, 'doc-b')], ['-K_TEST'], 'B ve la bobina de A');
+  assert.deepEqual([...externalEnergizedFor(state, 'doc-a')], [], 'A no se ve a sí mismo como externo');
+});
+
+test('en modo single no hay registro externo', () => {
+  let state = beginRun(emptySimulation(), { documentId: 'doc-a', records: recordsA });
+  const tok = runOf(state, 'doc-a')!.token;
+  state = loadAccepted(state, { documentId: 'doc-a', token: tok, revision: 1, snapshot: snapshotOf() });
+  state = frameAccepted(state, { documentId: 'doc-a', token: tok, revision: 1, result: resultOf(['-K']) });
+  assert.deepEqual([...externalEnergizedFor(state, 'doc-a')], []);
+  assert.deepEqual([...sharedEnergizedParts(state)], []);
+});
+
+test('simulationInputsOf y dispatchKeyOf incluyen el registro externo', () => {
+  const base = beginRun(emptySimulation(), { documentId: 'doc-a', records: recordsA });
+  const tok = runOf(base, 'doc-a')!.token;
+  const loadedState = loadAccepted(base, { documentId: 'doc-a', token: tok, revision: 1, snapshot: snapshotOf(device('1:0', 'Q1')) });
+  const run = runOf(loadedState, 'doc-a')!;
+
+  const noExt = simulationInputsOf(run);
+  assert.equal(noExt.externalEnergized, undefined);
+
+  const ext = new Set(['-K_TEST']);
+  const withExt = simulationInputsOf(run, ext);
+  assert.deepEqual(withExt.externalEnergized, ['-K_TEST']);
+
+  const keyNo = dispatchKeyOf(run);
+  const keyExt = dispatchKeyOf(run, ext);
+  assert.notEqual(keyNo, keyExt, 'cambia el externo => re-despacha');
+  assert.equal(dispatchKeyOf(run, new Set(['-K_TEST'])), keyExt);
+});
+
+test('propagación 8008: asigna estado por designador literal e igual código en otros participantes', () => {
+  const docA: CadeRecordModel[] = [record(10, 8008, 'S_TEST')];
+  const docB: CadeRecordModel[] = [record(20, 8008, 'S_TEST')];
+  let state = beginAllRun(emptySimulation(), {
+    participants: [
+      { documentId: 'doc-a', records: docA },
+      { documentId: 'doc-b', records: docB },
+    ],
+  });
+  const tokA = runOf(state, 'doc-a')!.token;
+  const tokB = runOf(state, 'doc-b')!.token;
+  state = loadAccepted(state, { documentId: 'doc-a', token: tokA, revision: 1, snapshot: snapshotOf() });
+  state = loadAccepted(state, { documentId: 'doc-b', token: tokB, revision: 1, snapshot: snapshotOf() });
+
+  // A pulsa (queda presionado=true).
+  state = updateRun(state, 'doc-a', (run) => ({ ...run, pressed: [10] }));
+  const props = propagateMaintainedSwitch(state, {
+    documentId: 'doc-a', records: docA, recordId: 10, pressed: true,
+  });
+  assert.deepEqual(props, [{ documentId: 'doc-b', recordId: 20, pressed: true }]);
+
+  // Aplicar asignación.
+  const applied = applyPressedState(state, 'doc-b', 20, true);
+  assert.deepEqual(runOf(applied, 'doc-b')!.pressed, [20]);
+  // Idempotente.
+  assert.equal(applyPressedState(applied, 'doc-b', 20, true), applied);
+  // Soltar.
+  const released = applyPressedState(applied, 'doc-b', 20, false);
+  assert.deepEqual(runOf(released, 'doc-b')!.pressed, []);
+});
+
+test('propagación 8008: no cruza por nombre vacío, distinto, tipo incompatible ni en modo single', () => {
+  const s8008 = (id: number, des: string, code = 8008): CadeRecordModel => record(id, code, des);
+  // Distinto nombre.
+  let state = beginAllRun(emptySimulation(), {
+    participants: [
+      { documentId: 'a', records: [s8008(1, 'S_A')] },
+      { documentId: 'b', records: [s8008(2, 'S_B')] },
+    ],
+  });
+  state = loadAccepted(state, { documentId: 'a', token: runOf(state,'a')!.token, revision: 1, snapshot: snapshotOf() });
+  state = loadAccepted(state, { documentId: 'b', token: runOf(state,'b')!.token, revision: 1, snapshot: snapshotOf() });
+  assert.deepEqual(propagateMaintainedSwitch(state, { documentId: 'a', records: [s8008(1,'S_A')], recordId: 1, pressed: true }), []);
+
+  // Nombre vacío.
+  state = beginAllRun(emptySimulation(), {
+    participants: [
+      { documentId: 'a', records: [s8008(1, '')] },
+      { documentId: 'b', records: [s8008(2, '')] },
+    ],
+  });
+  state = loadAccepted(state, { documentId: 'a', token: runOf(state,'a')!.token, revision: 1, snapshot: snapshotOf() });
+  state = loadAccepted(state, { documentId: 'b', token: runOf(state,'b')!.token, revision: 1, snapshot: snapshotOf() });
+  assert.deepEqual(propagateMaintainedSwitch(state, { documentId: 'a', records: [s8008(1,'')], recordId: 1, pressed: true }), []);
+
+  // Tipo incompatible (distinto código).
+  state = beginAllRun(emptySimulation(), {
+    participants: [
+      { documentId: 'a', records: [s8008(1, 'S1', 8008)] },
+      { documentId: 'b', records: [s8008(2, 'S1', 8009)] },
+    ],
+  });
+  state = loadAccepted(state, { documentId: 'a', token: runOf(state,'a')!.token, revision: 1, snapshot: snapshotOf() });
+  state = loadAccepted(state, { documentId: 'b', token: runOf(state,'b')!.token, revision: 1, snapshot: snapshotOf() });
+  assert.deepEqual(propagateMaintainedSwitch(state, { documentId: 'a', records: [s8008(1,'S1',8008)], recordId: 1, pressed: true }), []);
+
+  // Momentáneo (8000) no se propaga.
+  const m8000 = record(1, 8000, 'S1');
+  state = beginAllRun(emptySimulation(), {
+    participants: [
+      { documentId: 'a', records: [m8000] },
+      { documentId: 'b', records: [record(2, 8000, 'S1')] },
+    ],
+  });
+  state = loadAccepted(state, { documentId: 'a', token: runOf(state,'a')!.token, revision: 1, snapshot: snapshotOf() });
+  state = loadAccepted(state, { documentId: 'b', token: runOf(state,'b')!.token, revision: 1, snapshot: snapshotOf() });
+  assert.deepEqual(propagateMaintainedSwitch(state, { documentId: 'a', records: [m8000], recordId: 1, pressed: true }), []);
+
+  // Modo single no propaga.
+  const single = beginRun(emptySimulation(), { documentId: 'a', records: [s8008(1,'S1')] });
+  const tok = runOf(single,'a')!.token;
+  const singleLoaded = loadAccepted(single, { documentId: 'a', token: tok, revision: 1, snapshot: snapshotOf() });
+  assert.deepEqual(propagateMaintainedSwitch(singleLoaded, { documentId: 'a', records: [s8008(1,'S1')], recordId: 1, pressed: true }), []);
+});
+
+test('disyuntor 6009 no comparte estado por registro (se mantiene por instancia)', () => {
+  // 6009 es protección; su estado vive en protections del run, no en el registro compartido de energizados.
+  // Dos documentos con Q1 (6009) mismo nombre: abrir en A no altera B.
+  const docA: CadeRecordModel[] = [record(1, 6009, 'Q1')];
+  const docB: CadeRecordModel[] = [record(2, 6009, 'Q1')];
+  let state = beginAllRun(emptySimulation(), {
+    participants: [
+      { documentId: 'a', records: docA },
+      { documentId: 'b', records: docB },
+    ],
+  });
+  state = loadAccepted(state, { documentId: 'a', token: runOf(state,'a')!.token, revision: 1, snapshot: snapshotOf() });
+  state = loadAccepted(state, { documentId: 'b', token: runOf(state,'b')!.token, revision: 1, snapshot: snapshotOf() });
+  // "Abrir" Q1 en A (protección abierta).
+  state = updateRun(state, 'a', (run) => ({ ...run, protections: { Q1: 'open' } }));
+  assert.deepEqual(runOf(state,'b')!.protections, {}, 'B no recibe el estado de la protección de A');
+  // Y no hay propagación de operador para protecciones (no es maintained switch).
+  assert.deepEqual(propagateMaintainedSwitch(state, { documentId: 'a', records: docA, recordId: 1, pressed: true }), []);
+});
+
+/** Arranque en modo all con dos documentos ya cargados (sin frame aceptado). */
+function allLoaded(
+  a: CadeRecordModel[],
+  b: CadeRecordModel[],
+): { state: DocumentSimulationState; tokA: number; tokB: number } {
+  let state = beginAllRun(emptySimulation(), {
+    participants: [
+      { documentId: 'a', records: a },
+      { documentId: 'b', records: b },
+    ],
+  });
+  const tokA = runOf(state, 'a')!.token;
+  const tokB = runOf(state, 'b')!.token;
+  state = loadAccepted(state, { documentId: 'a', token: tokA, revision: 1, snapshot: snapshotOf() });
+  state = loadAccepted(state, { documentId: 'b', token: tokB, revision: 1, snapshot: snapshotOf() });
+  return { state, tokA, tokB };
+}
+
+test('registro compartido: cruza la bobina con designador literal y el renombre corta el vínculo', () => {
+  // A tiene la bobina -K1 y un 6009/8018 llamados Q1; B tiene el contacto -K1.
+  const coilOf = (designator: string): CadeRecordModel => record(1, 9000, designator);
+  const docA = (designator: string): CadeRecordModel[] => [
+    coilOf(designator),
+    record(2, 6009, 'Q1'),
+    record(3, 8018, 'Q1'),
+  ];
+  const docB: CadeRecordModel[] = [record(1, 7000, '-K1'), record(3, 6009, 'Q1')];
+  const { state: started, tokA } = allLoaded(docA('-K1'), docB);
+  let state = frameAccepted(started, { documentId: 'a', token: tokA, revision: 1, result: resultOf(['-K1', 'Q1']) });
+
+  assert.deepEqual([...externalEnergizedFor(state, 'b')], ['-K1'], 'B recibe la bobina -K1 de A, no los Q1');
+  assert.deepEqual([...sharedEnergizedParts(state)], ['-K1']);
+
+  // Renombrar la bobina en A corta el acoplamiento sin esperar un frame nuevo:
+  // el registro sólo ofrece designadores que el documento vigente todavía tiene.
+  state = setRunRecords(state, 'a', docA('-K2'));
+  assert.deepEqual([...externalEnergizedFor(state, 'b')], [], '-K1 ya no existe en A: el contacto de B no cierra');
+  assert.deepEqual([...sharedEnergizedParts(state)], []);
+});
+
+test('registro compartido: un registro sin designador no se empareja con otro documento', () => {
+  // Ambos registros sin designador comparten la MISMA clave `#id:<id>`: sin
+  // filtro, la bobina de A cerraría el contacto homónimo de B por accidente.
+  const coilA: CadeRecordModel = record(1, 9000, '');
+  const contactB: CadeRecordModel = record(1, 7000, '');
+  assert.equal(apparatusKey(coilA), apparatusKey(contactB));
+
+  const { state: started, tokA } = allLoaded([coilA], [contactB]);
+  const state = frameAccepted(started, {
+    documentId: 'a',
+    token: tokA,
+    revision: 1,
+    result: resultOf([apparatusKey(coilA)]),
+  });
+
+  assert.deepEqual([...sharedEnergizedParts(state)], [], 'sin designador no hay pareja');
+  assert.deepEqual([...externalEnergizedFor(state, 'b')], []);
+});
+
+test('6009 y 8018 con el mismo designador no aportan acoplamiento ni comparten estado', () => {
+  const docA: CadeRecordModel[] = [record(1, 6009, 'Q1'), record(2, 8018, 'Q1')];
+  const docB: CadeRecordModel[] = [record(1, 6009, 'Q1'), record(2, 8018, 'Q1')];
+  const { state: started, tokA } = allLoaded(docA, docB);
+  // Aunque un frame nombre Q1 (p. ej. tras cambiar el motor), no es una bobina:
+  // el registro compartido sólo transporta acoplamiento bobina → contacto.
+  let state = frameAccepted(started, { documentId: 'a', token: tokA, revision: 1, result: resultOf(['Q1']) });
+  assert.deepEqual([...externalEnergizedFor(state, 'b')], []);
+  assert.deepEqual([...sharedEnergizedParts(state)], []);
+
+  state = updateRun(state, 'a', (run) => ({ ...run, changeovers: { Q1: 1 } }));
+  assert.deepEqual(runOf(state, 'b')!.changeovers, {}, 'el 8018 de B conserva su posición propia');
 });

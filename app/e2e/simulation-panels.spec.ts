@@ -53,7 +53,7 @@ async function cerrarMenu(page: Page): Promise<void> {
 /** Arranca con el menú Simulación: el foco no queda en el lienzo tras un menú. */
 async function arrancar(page: Page): Promise<void> {
   await page.getByRole('menuitem', { name: 'Simulación' }).click();
-  await page.getByRole('menuitem', { name: 'Simular' }).click();
+  await page.getByRole('menuitem', { name: 'Simular documento' }).click();
 }
 
 async function detener(page: Page): Promise<void> {

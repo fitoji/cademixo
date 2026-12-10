@@ -4,7 +4,7 @@
 
 | Status | Priority | Effort / risk | Depends on | Planned against |
 |---|---|---|---|---|
-| IN PROGRESS — Cuts 1–3 implemented locally (Cut 3 unit gate 82/82 green; e2e pending); Cut 4 unblocked (D1 executed 2026-12-09; policy (a): full parity via shared designator registry) | P1 | L / high (document ownership, save integrity, async simulation) | 008/009 engine/session; preserve delivered 011 panels | Closure checked against `bfc1c42`; original plan against `a163641` |
+| IN PROGRESS — Cuts 1–3 verified (unit 82/82, e2e 51/51). Cut 4 core implemented (coordinator + shared designator registry, policy a); unit 109/109 + e2e 17/17 open-documents incl. 3 "Simular todos" smoke (start/stop, no-join, view switch). Pending: coupling/8008/6009 e2e fixtures + all-or-none runtime-failure e2e + plan evidence + CI | P1 | L / high (document ownership, save integrity, async simulation) | 008/009 engine/session; preserve delivered 011 panels | Closure checked against `bfc1c42`; original plan against `a163641` |
 
 ## Closure handoff
 
