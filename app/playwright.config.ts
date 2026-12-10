@@ -13,6 +13,11 @@ export default defineConfig({
   use: {
     baseURL: BASE_URL,
     trace: 'retain-on-failure',
+    // `CHROME_PATH` permite correr contra un Chrome del sistema cuando el
+    // Chromium empaquetado de Playwright no arranca en esta máquina.
+    ...(process.env.CHROME_PATH
+      ? { launchOptions: { executablePath: process.env.CHROME_PATH } }
+      : {}),
   },
   projects: [
     {

@@ -46,7 +46,7 @@ test('asignar atajo en Propiedades y accionar el aparato con la simulación acti
 
   // El menú evita que la barra espaciadora la consuma el botón enfocado.
   await page.getByRole('menuitem', { name: /Simulación/ }).click();
-  await page.getByRole('menuitem', { name: /Simular/ }).click();
+  await page.getByRole('menuitem', { name: /^Simular documento/ }).click();
   await expect(q1.locator).toHaveAttribute('data-state', 'open');
 
   await page.keyboard.press('q');
@@ -70,7 +70,7 @@ test('un designador compartido acciona la protección, no su auxiliar', async ({
   await page.keyboard.press('q');
 
   await page.getByRole('menuitem', { name: /Simulación/ }).click();
-  await page.getByRole('menuitem', { name: /Simular/ }).click();
+  await page.getByRole('menuitem', { name: /^Simular documento/ }).click();
   await expect(q1.locator).toHaveAttribute('data-state', 'open');
   await page.keyboard.press('q');
   await expect(q1.locator).toHaveAttribute('data-state', 'closed');
@@ -87,7 +87,7 @@ test('abrir un .mixo carga el dibujo y sus atajos', async ({ page }) => {
   await expect(page.locator('button[data-slot="component-shortcut"]')).toContainText('Q');
 
   await page.getByRole('menuitem', { name: /Simulación/ }).click();
-  await page.getByRole('menuitem', { name: /Simular/ }).click();
+  await page.getByRole('menuitem', { name: /^Simular documento/ }).click();
   await expect(q1.locator).toHaveAttribute('data-state', 'open');
   await page.keyboard.press('q');
   await expect(q1.locator).toHaveAttribute('data-state', 'closed');

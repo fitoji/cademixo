@@ -109,7 +109,7 @@ test('un atajo, una etiqueta y la simulación no abren la barra', async ({ page 
   await expect(list).toBeHidden();
 
   await page.getByRole('menuitem', { name: /Simulación/ }).click();
-  await page.getByRole('menuitem', { name: /Simular/ }).click();
+  await page.getByRole('menuitem', { name: /^Simular documento/ }).click();
   await canvas.focus();
   await page.keyboard.press('m');
   await expect(field).toHaveValue('');
