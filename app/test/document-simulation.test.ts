@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  acknowledgeStop,
   DocumentSessions,
   TIMER_DELAY_MS,
   advanceClock,
@@ -15,6 +16,7 @@ import {
   endAllRuns,
   endRun,
   externalEnergizedFor,
+  faultedParticipantOf,
   frameAccepted,
   frameFailed,
   isCurrentRun,
@@ -878,4 +880,64 @@ test('propagación de operador: sólo el contacto interruptor (8008-8011) transf
   for (const code of [8012, 8013, 8014, 8015, 8100]) {
     assert.deepEqual(propsFor(code), [], `el ${code} no transfiere estado por designador`);
   }
+});
+
+test('el corte de un participante se localiza y la etiqueta de parada se descarta', () => {
+  const { state: started, tokA, tokB } = allLoaded(recordsA, recordsB);
+  assert.equal(faultedParticipantOf(started), null, 'sin corte no hay dueño');
+
+  // El corte lo produce un participante que puede no ser el documento visible.
+  let state = frameAccepted(started, { documentId: 'a', token: tokA, revision: 1, result: resultOf(['-K1']) });
+  state = frameAccepted(state, { documentId: 'b', token: tokB, revision: 1, result: resultOf([], shortFault()) });
+  assert.equal(faultedParticipantOf(state), 'b');
+
+  const failed = frameFailed(state, { documentId: 'b', token: tokB, transportFailed: false });
+  assert.equal(failed.stoppedBy, 'b');
+
+  // Descartar el aviso no borra el corte retenido del que falló.
+  const acked = acknowledgeStop(failed);
+  assert.equal(acked.stoppedBy, null);
+  assert.equal(retainedFaultOf(acked, 'b')?.kind, 'short');
+  assert.equal(acknowledgeStop(acked), acked, 'descartar dos veces no cambia nada');
+});
+
+test('S2: en single un corte vive sobre un paso aceptado; en all el corte de fondo detiene y no vuelve a disparar', () => {
+  const { state: began, token } = started(emptySimulation(), 'doc-a', recordsA);
+  const running = loaded(began, 'doc-a', token, 1, snapshotOf());
+  const faulted = frameAccepted(running, { documentId: 'doc-a', token, revision: 1, result: resultOf([], shortFault()) });
+  assert.equal(runOf(faulted, 'doc-a')?.running, true);
+  assert.notEqual(runOf(faulted, 'doc-a')?.accepted, null);
+  assert.equal(faultedParticipantOf(faulted), 'doc-a');
+
+  const stoppedSingle = endRun(faulted, 'doc-a');
+  assert.equal(stoppedSingle.stoppedBy, null, 'single no etiqueta el conjunto');
+  assert.equal(faultedParticipantOf(stoppedSingle), null, 'la parada retira el corte: no vuelve a disparar');
+  assert.equal(endRun(stoppedSingle, 'doc-a'), stoppedSingle, 'parar dos veces es un no-op');
+
+  const { state, tokA, tokB } = allLoaded(recordsA, recordsB);
+  let both = frameAccepted(state, { documentId: 'a', token: tokA, revision: 1, result: resultOf([]) });
+  both = frameAccepted(both, { documentId: 'b', token: tokB, revision: 1, result: resultOf([], shortFault()) });
+  assert.equal(faultedParticipantOf(both), 'b', 'el dueño del corte puede estar en segundo plano');
+
+  const allStopped = endRun(both, 'b');
+  assert.equal(allStopped.stoppedBy, 'b');
+  assert.deepEqual(allStopped.participants, []);
+  assert.deepEqual(allStopped.runs, {});
+  assert.equal(faultedParticipantOf(allStopped), null);
+  assert.equal(retainedFaultOf(allStopped, 'b')?.kind, 'short', 'el corte retenido queda para inspección');
+});
+
+test('S2: el rollback de arranque en modo all etiqueta al documento que no cargó', () => {
+  const begun = beginAllRun(emptySimulation(), {
+    participants: [
+      { documentId: 'a', records: recordsA },
+      { documentId: 'b', records: recordsB },
+    ],
+  });
+  // Es lo que hace `failAll` en App cuando un participante no carga.
+  const rolled = endRun(begun, 'b');
+  assert.equal(rolled.stoppedBy, 'b');
+  assert.deepEqual(rolled.runs, {});
+  assert.deepEqual(rolled.participants, []);
+  assert.equal(endAllRuns(begun).stoppedBy, null, 'el Stop del usuario no etiqueta');
 });

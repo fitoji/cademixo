@@ -191,6 +191,7 @@ import {
   type SimulationResult,
 } from '../engine/index.ts';
 import {
+  acknowledgeStop,
   activeRun,
   advanceClock,
   applyPressedState,
@@ -205,6 +206,7 @@ import {
   endAllRuns,
   endRun,
   externalEnergizedFor,
+  faultedParticipantOf,
   frameAccepted,
   frameFailed,
   isCurrentRun,
@@ -534,6 +536,10 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
   const runName = allMode
     ? `${simulationState.participants.length} documentos`
     : (runDocument?.name ?? '');
+  const stoppedByName =
+    simulationState.stoppedBy === null
+      ? ''
+      : (documents.byId[simulationState.stoppedBy]?.name ?? 'un documento');
   const shownRun = runOf(simulationState, documentId);
   /** Hay una corrida en curso (single o todos): gobierna el único Play/Stop. */
   const runActive = isSimulationActive(simulationState);
@@ -549,6 +555,13 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
   const lastFault = retainedFaultOf(simulationState, documentId);
   /** El aviso de arranque espera al primer paso del documento visible. */
   const startPending = shownRun !== null && !shownRun.running;
+
+  /**
+   * Edición bloqueada: la corrida en curso o su ventana de arranque, cuando el
+   * documento todavía no tiene un `load` aceptado. Sin esto los guardas de
+   * edición quedaban inertes justo entre el Play y la primera carga (S1).
+   */
+  const editingLocked = running || startPending;
   /** Fallo detectado: el diálogo nombra al dueño si la corrida es de otra pestaña. */
   const [faultDialog, setFaultDialog] = useState<{ fault: SimulationFault; source: string | null } | null>(
     null,
@@ -1025,7 +1038,7 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
    */
   const orientSelection = useCallback(
     (action: OrientationAction) => {
-      if (!state || running) return;
+      if (!state || editingLocked) return;
       const blocked = orientationBlock(state);
       if (blocked) {
         const what = action === 'mirror-h' || action === 'mirror-v' ? 'espejar' : 'girar';
@@ -1037,7 +1050,7 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
       }
       setState(applyOrientation(state, action));
     },
-    [state, running, flash],
+    [state, editingLocked, flash],
   );
 
   /**
@@ -2019,9 +2032,10 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
    * el diálogo lo dice, en vez de aparentar que es del documento visible.
    */
   useEffect(() => {
-    if (!runFrame || runFrame.fault === null) return;
-    const faulted = runFrame.fault;
-    const ownerId = runFrame.documentId;
+    const ownerId = faultedParticipantOf(simulationState);
+    if (ownerId === null) return;
+    const faulted = runOf(simulationState, ownerId)?.fault ?? null;
+    if (faulted === null) return;
     const owner = documentById(documentsRef.current, ownerId);
     finishRun(ownerId, 'falla');
     cue('error');
@@ -2044,7 +2058,7 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
       return;
     }
     setFaultDialog({ fault: faulted, source: owner?.name ?? '' });
-  }, [runFrame, finishRun]);
+  }, [simulationState, finishRun]);
 
   // Editar el esquema invalida un corte de simulación previo: el aviso dejaría
   // de describir el dibujo actual y la marca quedaría en un punto ya movido.
@@ -2117,11 +2131,11 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
 
   /** Por qué «Nueva hoja» no está disponible; `null` cuando se puede pedir. */
   const addSheetBlocked = useMemo((): string | null => {
-    if (running || startPending) return 'no se agregó la hoja: hay una simulación en curso';
+    if (editingLocked) return 'no se agregó la hoja: hay una simulación en curso';
     if (project === null) return 'no se agregó la hoja: no hay documento abierto';
     const reason = addSheetBlockReason(project);
     return reason === null ? null : addSheetMessage(reason);
-  }, [project, running, startPending]);
+  }, [project, editingLocked]);
 
   /**
    * «Nueva hoja»: una página en blanco al final del documento activo.
@@ -2443,12 +2457,14 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
       return;
     }
     const startedIds = participants.map((p) => p.id);
-    const failAll = (_ownerName: string, reason: string): void => {
+    const failAll = (failedId: DocumentId, reason: string): void => {
       for (const id of startedIds) {
         const session = sessions.sessionFor(id);
         session.stop();
       }
-      updateSimulation((state) => endAllRuns(state));
+      // La parada queda etiquetada con el documento que no cargó: no es el Stop
+      // del usuario, así que `endAllRuns` (sin etiqueta) sería mentir (S2).
+      updateSimulation((state) => endRun(state, failedId));
       for (const id of startedIds) {
         updateDoc(id, (doc) => {
           const log = endLog(doc.eventLog, 'falla', performance.now());
@@ -2465,7 +2481,7 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
       const loaded: Array<{ id: DocumentId; token: number; revision: number; snapshot: import('../engine/index.ts').CircuitSnapshot; records: CadeRecordModel[]; name: string }> = [];
       for (const p of participants) {
         const run = runOf(simulationRef.current, p.id);
-        if (!run) { failAll(p.name, `no se pudo iniciar la simulación de «${p.name}»`); return; }
+        if (!run) { failAll(p.id, `no se pudo iniciar la simulación de «${p.name}»`); return; }
         const token = run.token;
         setFaultMarkRevision((prev) => withoutFaultMark(prev, p.id));
         const openRecords = openProtectionsOf(p.records, run.protections);
@@ -2475,8 +2491,8 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
         const epochBefore = session.currentEpoch;
         const outcome = await session.ensureLoad({ records: p.records, openRecords });
         if (!isCurrentRun(simulationRef.current, p.id, token) || simulationRef.current.mode !== 'all') return;
-        if (session.currentEpoch > epochBefore + 1) { failAll(p.name, `la simulación de «${p.name}» fue invalidada`); return; }
-        if (!outcome.ok) { failAll(p.name, `no se pudo cargar «${p.name}» para simular todos`); return; }
+        if (session.currentEpoch > epochBefore + 1) { failAll(p.id, `la simulación de «${p.name}» fue invalidada`); return; }
+        if (!outcome.ok) { failAll(p.id, `no se pudo cargar «${p.name}» para simular todos`); return; }
         loaded.push({ id: p.id, token, revision: outcome.revision, snapshot: outcome.snapshot, records: p.records, name: p.name });
       }
       // Publicar todos juntos.
@@ -2812,14 +2828,14 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
   // Compartido con la barra: arma la herramienta, nunca inserta.
   const paletteOnPick = useCallback(
     (code: number | null): void => {
-      if (running) {
+      if (editingLocked) {
         flash('detené la simulación para editar el circuito', 'rechazo');
         return;
       }
       setWireStart(null);
       setPlacing(code);
     },
-    [running, flash],
+    [editingLocked, flash],
   );
 
   const focusCanvas = useCallback((): void => {
@@ -2930,7 +2946,7 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
   // con la simulación en marcha —no escriben el circuito, y espacio es
   // justamente el atajo que la corta—; el resto es sólo de edición, y ninguna
   // tecla que escriba le gana al campo de texto que tiene el foco.
-  const editable = (): boolean => !running && !isTypingTarget(document.activeElement);
+  const editable = (): boolean => !editingLocked && !isTypingTarget(document.activeElement);
 
   // Las teclas salen del store de bindings; cada cambio re-registra ese atajo.
   const bindings = useSyncExternalStore(subscribeBindings, getBindings, getBindings);
@@ -3198,12 +3214,12 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
               <MenubarTrigger>Editar</MenubarTrigger>
               <MenubarContent>
                 <MenubarGroup>
-                  <MenubarItem disabled={running || state.past.length === 0} onSelect={deshacer}>
+                  <MenubarItem disabled={editingLocked || state.past.length === 0} onSelect={deshacer}>
                     <Undo2Icon />
                     Deshacer
                     <MenubarShortcut>{hintUndo}</MenubarShortcut>
                   </MenubarItem>
-                  <MenubarItem disabled={running || state.future.length === 0} onSelect={rehacer}>
+                  <MenubarItem disabled={editingLocked || state.future.length === 0} onSelect={rehacer}>
                     <Redo2Icon />
                     Rehacer
                     <MenubarShortcut>{hintRedo}</MenubarShortcut>
@@ -3222,7 +3238,7 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
                     Copiar
                     <MenubarShortcut>{hintCopy}</MenubarShortcut>
                   </MenubarItem>
-                  <MenubarItem disabled={running} onSelect={() => setState((s) => (s ? paste(s) : s))}>
+                  <MenubarItem disabled={editingLocked} onSelect={() => setState((s) => (s ? paste(s) : s))}>
                     <ClipboardPasteIcon />
                     Pegar
                     <MenubarShortcut>{hintPaste}</MenubarShortcut>
@@ -3230,25 +3246,25 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
                 </MenubarGroup>
                 <MenubarSeparator />
                 <MenubarGroup>
-                  <MenubarItem disabled={running} onSelect={() => orientSelection('rotate-right')}>
+                  <MenubarItem disabled={editingLocked} onSelect={() => orientSelection('rotate-right')}>
                     <RotateCwIcon />
                     Girar a la derecha
                     <MenubarShortcut>{hintRotateRight}</MenubarShortcut>
                   </MenubarItem>
-                  <MenubarItem disabled={running} onSelect={() => orientSelection('rotate-left')}>
+                  <MenubarItem disabled={editingLocked} onSelect={() => orientSelection('rotate-left')}>
                     <RotateCcwIcon />
                     Girar a la izquierda
                     <MenubarShortcut>{hintRotateLeft}</MenubarShortcut>
                   </MenubarItem>
-                  <MenubarItem disabled={running} onSelect={() => orientSelection('mirror-v')}>
+                  <MenubarItem disabled={editingLocked} onSelect={() => orientSelection('mirror-v')}>
                     <FlipVertical2Icon />
                     Espejo vertical
                   </MenubarItem>
-                  <MenubarItem disabled={running} onSelect={() => orientSelection('mirror-h')}>
+                  <MenubarItem disabled={editingLocked} onSelect={() => orientSelection('mirror-h')}>
                     <FlipHorizontal2Icon />
                     Espejo horizontal
                   </MenubarItem>
-                  <MenubarItem variant="destructive" disabled={running || state.selection.length === 0} onSelect={() => setState(deleteSelection(state))}>
+                  <MenubarItem variant="destructive" disabled={editingLocked || state.selection.length === 0} onSelect={() => setState(deleteSelection(state))}>
                     <Trash2Icon />
                     Borrar selección
                     <MenubarShortcut>{hintDelete}</MenubarShortcut>
@@ -3256,7 +3272,7 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
                 </MenubarGroup>
                 <MenubarSeparator />
                 <MenubarGroup>
-                  <MenubarItem disabled={running || !titleWritable} onSelect={() => setTitleBlockOpen(true)}>
+                  <MenubarItem disabled={editingLocked || !titleWritable} onSelect={() => setTitleBlockOpen(true)}>
                     <FileTextIcon />
                     Cajetín
                   </MenubarItem>
@@ -3461,6 +3477,31 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
             </span>
           )}
 
+          {/* Parada etiquetada (S2): el conjunto se detuvo por la falla de un
+              documento concreto. El aviso se descarta; el corte retenido del
+              documento queda, porque son cosas distintas. */}
+          {simulationState.stoppedBy !== null && (
+            <span
+              role="status"
+              data-run-stopped-by={simulationState.stoppedBy}
+              aria-label={`La falla de «${stoppedByName}» detuvo el conjunto`}
+              title={`La falla de «${stoppedByName}» detuvo el conjunto`}
+              className="flex h-[18px] max-w-[240px] shrink-0 items-center gap-1 rounded-[min(var(--radius-sm),4px)] border border-border bg-muted/70 px-1.5 font-mono text-[10.5px] whitespace-nowrap text-muted-foreground"
+            >
+              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-destructive" />
+              <span className="truncate text-foreground">{stoppedByName}</span>
+              <span className="shrink-0">detuvo el conjunto</span>
+              <button
+                type="button"
+                aria-label="Descartar el aviso de la falla"
+                className="shrink-0 rounded-[2px] px-0.5 hover:text-foreground"
+                onClick={() => updateSimulation(acknowledgeStop)}
+              >
+                ×
+              </button>
+            </span>
+          )}
+
           {documentMode === 'mixo' && (
             <Badge variant="secondary" className="h-4 shrink-0 px-1.5 text-[10px]">
               cadeMixo
@@ -3473,7 +3514,7 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
                 variant="ghost"
                 size="icon-sm"
                 aria-label="Deshacer"
-                disabled={state.past.length === 0}
+                disabled={state.past.length === 0 || editingLocked}
                 onClick={deshacer}
               >
                 <Undo2Icon />
@@ -3488,7 +3529,7 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
                 variant="ghost"
                 size="icon-sm"
                 aria-label="Rehacer"
-                disabled={state.future.length === 0}
+                disabled={state.future.length === 0 || editingLocked}
                 onClick={rehacer}
               >
                 <Redo2Icon />
@@ -3665,7 +3706,7 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
                   liveWires={liveWires}
                   reversedWires={reversedWires}
                   closedContacts={closedContacts}
-                  simulating={running}
+                  simulating={editingLocked}
                   cornerRadius={floatingChrome ? WIRE_CORNER_RADIUS : 0}
                   phaseByWire={phaseByWire}
                   highlight={focusMark ?? faultMark}
@@ -3800,7 +3841,7 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
             onRotate={() => orientSelection('rotate-right')}
             onDelete={() => setState(deleteSelection(state))}
             onCableNumber={(ids, n) => setState(setCableNumber(state, ids, n))}
-            readOnly={running}
+            readOnly={editingLocked}
             onAddJunction={(x, y) => setState(addJunction(state, x, y, JUNCTION_TEMPLATE ?? undefined))}
             onRemoveJunction={(id) => setState((s) => (s ? removeJunction(s, id) : s))}
             onFocusFinding={(f) => setFocusMark({ ids: f.ids, at: f.at ?? null })}
@@ -3867,7 +3908,7 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
         onOpenChange={setTitleBlockOpen}
         text={state?.text ?? ''}
         visibility={rowVisibility ?? DEFAULT_VISIBLE_ROWS}
-        disabled={running}
+        disabled={editingLocked}
         onApply={(next, visibility) => {
           if (!titleWritable) {
             flash('no se agregó: el cajetín se escribe en la última hoja del documento', 'rechazo');
@@ -3884,6 +3925,10 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
         onOpenChange={setProjectSettingsOpen}
         text={state?.text ?? ''}
         onApply={(next) => {
+          if (editingLocked) {
+            flash('detené la simulación para editar el circuito', 'rechazo');
+            return;
+          }
           if (!titleWritable) {
             flash('no se agregó: el cajetín se escribe en la última hoja del documento', 'rechazo');
             return;

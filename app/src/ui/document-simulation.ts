@@ -488,6 +488,28 @@ export function clearRetainedFault(
 }
 
 /**
+ * Primer participante con un corte vigente, en el orden congelado de la
+ * membresía, o `null`. El dueño de la falla puede no ser el documento visible:
+ * en un conjunto, el corte de un participante en segundo plano también detiene
+ * y etiqueta la corrida (S2). En single el único participante es el dueño.
+ */
+export function faultedParticipantOf(state: DocumentSimulationState): DocumentId | null {
+  for (const id of participantIdsOf(state)) {
+    if (runOf(state, id)?.fault != null) return id;
+  }
+  return null;
+}
+
+/**
+ * El usuario descarta el aviso de la parada etiquetada. No toca los cortes
+ * retenidos: el aviso es del corte, la marca del documento es aparte.
+ */
+export function acknowledgeStop(state: DocumentSimulationState): DocumentSimulationState {
+  if (state.stoppedBy === null) return state;
+  return { ...state, stoppedBy: null };
+}
+
+/**
  * Propagación de operador (plan 010, corte 4, política a): 8008 mantenido.
  */
 export interface OperatorPropagation {

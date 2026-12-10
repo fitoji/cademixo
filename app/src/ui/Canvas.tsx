@@ -1030,6 +1030,9 @@ export function Canvas(props: Props): JSX.Element {
   }, [gesture, dispatch]);
 
   const onDoubleClick = (e: React.MouseEvent): void => {
+    // Insertar un vértice edita el cable: durante una corrida el dibujo está
+    // bloqueado, igual que el resto del esquema (S1).
+    if (simulating) return;
     const world = toWorld(e.clientX, e.clientY);
     const id = hitWire(world, 5 / view.k);
     if (id === null) return;
