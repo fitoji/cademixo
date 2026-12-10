@@ -858,3 +858,24 @@ test('la membresía del conjunto queda congelada: un documento abierto después 
   assert.deepEqual(started.participants, ['a', 'b']);
   assert.deepEqual([...externalEnergizedFor(started, 'a')], []);
 });
+
+test('propagación de operador: sólo el contacto interruptor (8008-8011) transfiere estado', () => {
+  // El contacto interruptor se queda donde el usuario lo deja: su acción es una
+  // asignación de estado que cruza el conjunto por designador literal.
+  const propsFor = (code: number, designator = 'S1'): unknown[] => {
+    const docA: CadeRecordModel[] = [record(1, code, designator)];
+    const docB: CadeRecordModel[] = [record(2, code, designator)];
+    const { state } = allLoaded(docA, docB);
+    return propagateMaintainedSwitch(state, { documentId: 'a', records: docA, recordId: 1, pressed: true });
+  };
+
+  for (const code of [8008, 8009, 8010, 8011]) {
+    assert.deepEqual(propsFor(code), [{ documentId: 'b', recordId: 2, pressed: true }], `el ${code} es interruptor mantenido`);
+  }
+
+  // Selectores, finales de carrera y el pulsador 8100 no son el interruptor
+  // mantenido que el corte nombra: su estado no se transfiere al conjunto.
+  for (const code of [8012, 8013, 8014, 8015, 8100]) {
+    assert.deepEqual(propsFor(code), [], `el ${code} no transfiere estado por designador`);
+  }
+});

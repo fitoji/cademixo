@@ -197,6 +197,17 @@ export function isMomentary(code: number): boolean {
 }
 
 /**
+ * Contacto interruptor del catálogo (8008-8011): se queda donde el usuario lo
+ * deja, por eso su acción es una asignación de estado y no un pulso. Es la
+ * única familia que la simulación coordinada transfiere entre documentos: los
+ * selectores y finales de carrera (8012-8015) y el pulsador 8100 no están
+ * probados como mantenidos y no cruzan el conjunto.
+ */
+export function isMaintainedSwitch(code: number): boolean {
+  return code >= 8008 && code <= 8011;
+}
+
+/**
  * Paso del reloj de simulación de la app: `App.tsx` avanza `tick` de a este
  * intervalo y cada tick es un paso del solver. Vive en este módulo porque la
  * duración del pulso de un pulsador se deriva de él (`MOMENTARY_PULSE_MS`) y la

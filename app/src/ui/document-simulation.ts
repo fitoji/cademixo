@@ -40,7 +40,7 @@ import type {
   SimulationFault,
   SimulationResult,
 } from '../engine/index.ts';
-import { isMomentary, isPushable, specOf, startsOpen } from '../model/component-spec.ts';
+import { isMaintainedSwitch, specOf, startsOpen } from '../model/component-spec.ts';
 import { apparatusKey } from '../model/project.ts';
 import type { CadeRecordModel } from '../model/project.ts';
 import type { Network } from '../editor/network.ts';
@@ -487,7 +487,9 @@ export function clearRetainedFault(
   return { ...state, faults: { ...state.faults, [documentId]: null } };
 }
 
-/** Propagación de operador (plan 010, corte 4, política a): 8008 mantenido. */
+/**
+ * Propagación de operador (plan 010, corte 4, política a): 8008 mantenido.
+ */
 export interface OperatorPropagation {
   readonly documentId: DocumentId;
   readonly recordId: number;
@@ -495,10 +497,16 @@ export interface OperatorPropagation {
 }
 
 /**
- * Calcula asignaciones de estado para interruptores mantenidos (8008-8011)
- * con el mismo designador literal no vacío y el mismo código, en los OTROS
- * participantes de una corrida "todos". No propaga en modo single, ni para
- * etiquetas vacías, ni para tipos incompatibles/momentáneos.
+ * Calcula asignaciones de estado para contactos interruptor mantenidos
+ * (8008-8011) con el mismo designador literal no vacío y el mismo código, en
+ * los OTROS participantes de una corrida "todos".
+ *
+ * La acción directa emite una **asignación** de estado (pulsado / no pulsado),
+ * nunca un toggle, así que aplicarla dos veces deja el mismo resultado. No
+ * propaga en modo single, ni para etiquetas vacías, ni para tipos
+ * incompatibles o momentáneos, ni para familias que no son el interruptor
+ * mantenido (`isMaintainedSwitch`): selectores, finales de carrera y 8100
+ * conservan su estado por documento.
  */
 export function propagateMaintainedSwitch(
   state: DocumentSimulationState,
@@ -513,7 +521,7 @@ export function propagateMaintainedSwitch(
   if (!state.participants.includes(source.documentId)) return [];
   const sourceRec = source.records.find((r) => r.id === source.recordId);
   if (!sourceRec || sourceRec.kind !== 'component') return [];
-  if (!isPushable(sourceRec.code) || isMomentary(sourceRec.code)) return [];
+  if (!isMaintainedSwitch(sourceRec.code)) return [];
   const designator = sourceRec.designator;
   if (designator === '') return [];
   const out: OperatorPropagation[] = [];
