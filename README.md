@@ -70,7 +70,7 @@ Fecha: 2026-12-10 · rama `main` · v0.20.3
 
 **En curso (Fase 5)**
 - 🟡 Empaquetado de escritorio (macOS y Windows): hoy se usa `pnpm dev` / `pnpm build`; todavía no hay configuración Tauri.
-- 🟡 Tres fallos E2E preexistentes, confirmados también en `main`: ver [fallos E2E preexistentes](docs/reportes/fallos-e2e-preexistentes.md).
+- 🟡 Ciclo de integración continua: no hay workflows de GitHub Actions (ver [roadmap](docs/cademixo-roadmap.md), §4.1-C).
 
 **Limitaciones declaradas**
 - No se puede girar ni espejar un componente con cables conectados: los bornes se derivan de los extremos de cable y el giro puede cambiar la tabla de conexiones. Desconectá los cables primero. Los componentes sin cables sí se orientan y el slot queda guardado en `geometry[17]`. Ver [rotación de componentes](docs/rotacion-componentes.md).
@@ -78,12 +78,11 @@ Fecha: 2026-12-10 · rama `main` · v0.20.3
 - 1 de 161 registros sigue mal delimitado en `inversion-giro-cej.cade`.
 
 **Siguiente**
-1. Fase 5: empaquetar la app para macOS y Windows.
-2. Corregir los tres fallos E2E preexistentes documentados y ampliar la cobertura de la barra de inserción.
-3. Fase 3 del guardado seguro (contrato de bytes v2 y port a Rust), anotada como feature futuro en `odd/tasks/guardado-seguro-mixo-fase3-pendiente.md`.
-4. Prototipo Rust que pase la misma suite de conformidad del contrato y decisión final de transporte (worker/WASM/IPC).
 
-Plan detallado con todas las tareas: [`odd/tasks/simuelectro.md`](odd/tasks/simuelectro.md).
+El orden de las próximas tareas, las versiones y las puertas de salida viven en un solo lugar: [`docs/cademixo-roadmap.md`](docs/cademixo-roadmap.md) (§8, primera secuencia de trabajo). Este README cuenta el estado del proyecto; no repite prioridades.
+
+- Tareas abiertas en detalle: [`odd/tasks/simuelectro.md`](odd/tasks/simuelectro.md).
+- Guardado seguro, fase 3 (contrato de bytes v2 y port a Rust), anotada como feature futuro: [`odd/tasks/guardado-seguro-mixo-fase3-pendiente.md`](odd/tasks/guardado-seguro-mixo-fase3-pendiente.md).
 
 ## Stack
 
