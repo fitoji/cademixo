@@ -84,7 +84,7 @@ try {
     loadBytes = bytesOf(load);
     simulateBytes = bytesOf(simulate);
     const responses = {} as Record<keyof typeof engines, { load: EngineResponse; simulate: EngineResponse }>;
-    for (const name of (i % 2 === 0 ? ['ts', 'rs'] : ['rs', 'ts']) as const) {
+    for (const name of (i % 2 === 0 ? (['ts', 'rs'] as const) : (['rs', 'ts'] as const))) {
       const start = performance.now();
       const loaded = await engines[name].execute(load);
       const loadMs = performance.now() - start;
