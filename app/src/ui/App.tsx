@@ -106,7 +106,7 @@ import {
   writeHandle,
 } from './files.ts';
 import { publishRevision } from './save-adapter.ts';
-import { browserRecoveryStore, projectIdFor, type RecoveryEntry } from './recovery-store.ts';
+import { projectIdFor, type RecoveryEntry } from './recovery-store.ts';
 import {
   beginSave,
   destinationOwnership,
@@ -118,7 +118,6 @@ import {
   observeRevision,
   resolveClose,
   type CloseChoice,
-  type DestinationMatch,
   type DestinationOwnership,
   type DestinationProbe,
   type RevisionBook,
@@ -167,9 +166,7 @@ import {
 } from './open-documents.ts';
 import {
   beginLog,
-  emptyLog,
   endLog,
-  observeSample,
   type SimulationEventTarget,
 } from './simulation-events.ts';
 import { JUNCTION_TEMPLATE, WIRE_TEMPLATES } from '../symbols/templates.ts';
@@ -188,9 +185,7 @@ import {
   type Engine,
   type ManagedExecutorFactory,
   type PhaseTag,
-  type ProtectionStates,
   type SimulationFault,
-  type SimulationResult,
 } from '../engine/index.ts';
 import {
   acknowledgeStop,
@@ -278,7 +273,7 @@ import {
 } from '@/components/ui/menubar';
 import { Separator } from '@/components/ui/separator';
 import { Spinner } from '@/components/ui/spinner';
-import { Resizable, ResizableHandle, ResizablePanel, layoutStorage } from '@/components/ui/resizable';
+import { Resizable, ResizableHandle, ResizablePanel } from '@/components/ui/resizable';
 import { Toaster } from '@/components/ui/sonner';
 import { cableConflict } from './cable-toast.ts';
 import { AboutDialog } from './AboutDialog.tsx';
@@ -291,7 +286,6 @@ import { ConnectionsDialog } from './ConnectionsDialog.tsx';
 import { SaveAsDialog } from './SaveAsDialog.tsx';
 import { RecoveryDialog } from './RecoveryDialog.tsx';
 import { getScope, setScope, subscribeScope } from '../symbols/scope.ts';
-import { resolveSymbol } from '../symbols/library.ts';
 import { getSettings, setSettings, setStyleDefaults, subscribeSettings, wireStroke } from './settings.ts';
 import {
   applyAppearance,
@@ -308,152 +302,27 @@ import { armAudio, cue, unlockAudio, type SoundEvent } from './sound.ts';
 import { setMotorHum } from './motor-hum.ts';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
-
-/**
- * Layout de la paleta y el Inspector.
- *
- * La librería guarda bajo `ui-sdk-resizable:<autoSaveId>`; el adaptador le pone
- * delante el prefijo del proyecto (`simuelectro:`). El `autoSaveId` es uno solo
- * para las dos orientaciones: la librería guarda un layout por conjunto de
- * paneles, así que vertical (paleta, lienzo, inspector) y horizontal (lienzo,
- * inspector) recuerdan su propio ancho por separado.
- */
-const LAYOUT_AUTOSAVE_ID = 'paneles';
-const LAYOUT_STORAGE = layoutStorage();
-
-/**
- * Ancho del drawer de Propiedades: el mismo `w-[288px] max-w-[88vw]` de
- * `src/components/ui/sheet.tsx`, escrito una sola vez acá. Mientras el
- * Inspector está abierto, la franja del borde se retira exactamente ese ancho
- * para que sus botones no queden debajo del cajón.
- */
-const INSPECTOR_DRAWER_WIDTH = 'min(288px, 88vw)';
-
-/**
- * Prioridad al accionar un designador compartido por varias piezas: primero la
- * protección (el disyuntor real), después el pulsador y al final el conmutador.
- * El contacto auxiliar de una protección no se acciona por separado.
- */
-function activationRank(code: number): number {
-  if (isProtectionCode(code)) return 0;
-  if (isPushable(code)) return 1;
-  if (isChangeover(code)) return 2;
-  return 3;
-}
-
-/** Conjunto vacío de identidad estable: sin paso de simulación nadie cumple el retardo. */
-const NO_TIMER_READY: ReadonlySet<number> = new Set<number>();
-
-/**
- * Vacíos estables por documento: una pestaña sin corrida no crea un objeto nuevo
- * en cada render.
- */
-const NO_RECORDS: readonly number[] = [];
-const NO_PROTECTIONS: ProtectionStates = {};
-const NO_CHANGEOVERS: Record<string, number> = {};
-
-/** Registro y fijados vacíos estables: un documento sin corrida no crea uno por render. */
-const EMPTY_EVENT_LOG = emptyLog();
-const EMPTY_PINS: DocumentPins = { revision: null, items: [] };
-
-/**
- * Rótulo verificado de un registro del dibujo, para el registro de simulación.
- * Se resuelve contra los registros del documento dueño de la corrida, no contra
- * la hoja visible.
- */
-function eventTargetIn(records: readonly CadeRecordModel[], id: string): SimulationEventTarget | null {
-  const recordId = Number(id);
-  if (!Number.isInteger(recordId)) return null;
-  const rec = records.find((candidate) => candidate.id === recordId && candidate.kind === 'component');
-  if (!rec) return null;
-  return {
-    recordId: rec.id,
-    designator: rec.designator,
-    sheet: rec.sheet,
-    label: rec.designator === '' ? `Componente ${rec.id}` : rec.designator,
-  };
-}
-
-/**
- * Motores energizados de un paso aceptado, contados sobre los registros que se
- * simularon: los mismos que el lienzo dibuja girando.
- *
- * Es la cuenta del zumbido (S10) y se hace sobre el dueño de la corrida —sus
- * registros comprometidos y su paso aceptado—, no sobre la hoja visible: el
- * zumbido sigue a la corrida, no a la pestaña que se mira.
- */
-function energizedMotorsOf(
-  records: readonly CadeRecordModel[],
-  result: SimulationResult | null,
-): number {
-  if (result === null) return 0;
-  const loaded = new Set<number>();
-  for (const id of result.loads) loaded.add(Number(id.split(':')[0]));
-  let motores = 0;
-  for (const rec of records) {
-    if (rec.kind !== 'component') continue;
-    if (!result.energized.includes(apparatusKey(rec)) && !loaded.has(rec.id)) continue;
-    if (resolveSymbol(rec.code, rec.pins).group === 'motor') motores += 1;
-  }
-  return motores;
-}
-
-/**
- * Undo/redo devuelven el texto restaurado sin tocar `dirty`, así que una pestaña
- * guardada podía quedar limpia mostrando otro contenido. Si el texto cambió, la
- * marca vuelve.
- */
-function keepDirty(before: EditorState, after: EditorState): EditorState {
-  return after.text === before.text || after.dirty ? after : { ...after, dirty: true };
-}
-
-/**
- * Olvida la revisión de la marca de corte de un documento: la clave del mapa
- * desaparece. Sin corte retenido no había marca, así que no cambia nada visible.
- */
-function withoutFaultMark(
-  marks: Readonly<Record<DocumentId, string>>,
-  id: DocumentId,
-): Readonly<Record<DocumentId, string>> {
-  if (!(id in marks)) return marks;
-  const next = { ...marks };
-  delete next[id];
-  return next;
-}
-
-/** Copias de recuperación del navegador; no toca IndexedDB hasta que se usa. */
-const recoveryStore = browserRecoveryStore();
-
-/**
- * Compara dos entradas nativas antes de escribir. Dos nombres distintos son dos
- * archivos distintos —el nombre es el de la entrada—, así que eso se prueba sin
- * comparar handles. Con el mismo nombre sólo `isSameEntry` puede decidir; si el
- * navegador no puede, el destino queda sin prueba y no se sobrescribe.
- */
-async function sameEntry(owned: FileSystemFileHandle, candidate: FileSystemFileHandle): Promise<DestinationMatch> {
-  if (owned === candidate) return 'same';
-  if (owned.name !== candidate.name) return 'different';
-  if (typeof owned.isSameEntry !== 'function') return 'unknown';
-  try {
-    return (await owned.isSameEntry(candidate)) ? 'same' : 'different';
-  } catch {
-    return 'unknown';
-  }
-}
-
-/** Cierre pedido sobre UNA pestaña, todavía sin decidir. */
-interface CloseRequest {
-  readonly id: DocumentId;
-  readonly name: string;
-  /**
-   * `choose`: Guardar / Descartar / Cancelar. `unconfirmed`: el navegador sólo
-   * inició una descarga y hace falta un «sí» explícito antes de perder la copia
-   * en memoria.
-   */
-  readonly step: 'choose' | 'unconfirmed';
-  /** Revisión que se le mostró al usuario al pedir la confirmación. */
-  readonly revision: number;
-}
+import {
+  EMPTY_EVENT_LOG,
+  EMPTY_PINS,
+  INSPECTOR_DRAWER_WIDTH,
+  LAYOUT_AUTOSAVE_ID,
+  LAYOUT_STORAGE,
+  NO_CHANGEOVERS,
+  NO_PROTECTIONS,
+  NO_RECORDS,
+  NO_TIMER_READY,
+  recoveryStore,
+} from './app-constants.ts';
+import { useRunFrameFeedback, type RunFrame } from './use-run-frame-feedback.ts';
+import {
+  activationRank,
+  energizedMotorsOf,
+  keepDirty,
+  sameEntry,
+  withoutFaultMark,
+  type CloseRequest,
+} from './app-helpers.ts';
 
 export interface AppProps {
   /** Inyección del motor para pruebas: por defecto un `TypeScriptEngine` estable. */
@@ -827,16 +696,6 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
    */
   const [faultMarkRevision, setFaultMarkRevision] = useState<Readonly<Record<DocumentId, string>>>({});
   const startingRef = useRef(false);
-  /**
-   * Último frame que sonó (S5). La simulación se recalcula cada 100 ms aunque
-   * nada cambie, así que los cues de simulación salen de comparar contra este
-   * ref —bobinas que se energizan o se desenergizan, protecciones que
-   * disparan— y nunca de un re-render (S4).
-   */
-  const audioFrame = useRef<{ energized: ReadonlySet<string>; tripped: ReadonlySet<number> }>({
-    energized: new Set<string>(),
-    tripped: new Set<number>(),
-  });
   const fileInput = useRef<HTMLInputElement | null>(null);
   /**
    * Guardado: secuencia creciente y cola de escrituras. Una finalización vieja
@@ -1963,7 +1822,7 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
    * Paso **ya aceptado** para audio/avisos. En modo single es el dueño; en
    * modo all es el documento visible (si participa y corre).
    */
-  const runFrame = useMemo(() => {
+  const runFrame = useMemo((): RunFrame | null => {
     const source = allMode ? shownRun : run;
     if (source === null || !source.running || source.accepted === null) return null;
     return {
@@ -1976,62 +1835,7 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
     };
   }, [allMode, run, shownRun]);
 
-  /**
-   * Estado retenido del paso anterior: se avanza en un efecto, no durante el
-   * render, para que un doble render (StrictMode) no lo adelante dos pasos.
-   * El solver igual lee el paso ANTERIOR: el efecto se aplica después del commit
-   * y React vacía los efectos pendientes antes del próximo render, así que la
-   * secuencia de conjuntos energizados es la misma que antes.
-   *
-   * El reinicio también vive acá (sin paso cuando se detiene): así el último
-   * efecto del último commit es siempre el que deja el valor, y un efecto
-   * pendiente del tick anterior no puede reponer el estado de una corrida vieja.
-   */
-  useEffect(() => {
-    const energized: ReadonlySet<string> = runFrame
-      ? new Set<string>(runFrame.state.energized)
-      : new Set<string>();
-    const tripped: ReadonlySet<number> = new Set<number>(runFrame?.tripped ?? NO_RECORDS);
-    const previous = audioFrame.current;
-    audioFrame.current = { energized, tripped };
-    // Detener la simulación no es un flanco: sin paso no hay nada que sonar.
-    if (!runFrame) return;
-    for (const part of energized) {
-      if (!previous.energized.has(part)) cue('bobina energizada');
-    }
-    for (const part of previous.energized) {
-      if (!energized.has(part)) cue('bobina desenergizada');
-    }
-    for (const id of tripped) {
-      if (!previous.tripped.has(id)) cue('protección disparada');
-    }
-  }, [runFrame]);
-
-  /**
-   * Registro de simulación: observa el paso **ya aceptado** y las protecciones
-   * disparadas, sin volver a llamar al solver ni leer el DOM. Sólo anota
-   * cambios de la muestra: un frame repetido no inventa flancos. Se escribe en
-   * el registro del DUEÑO, así el de A no aparece en B ni al revés.
-   */
-  useEffect(() => {
-    if (!runFrame) return;
-    const ownerId = runFrame.documentId;
-    const records = runFrame.records;
-    const now = performance.now();
-    updateDoc(ownerId, (doc) => {
-      const log = observeSample(
-        doc.eventLog,
-        {
-          energized: runFrame.state.energized,
-          tripped: runFrame.tripped.map(String),
-          fault: runFrame.fault ? { detail: 'Falla eléctrica detectada' } : null,
-        },
-        now,
-        (id) => eventTargetIn(records, id),
-      );
-      return log === doc.eventLog ? doc : { ...doc, eventLog: log };
-    });
-  }, [runFrame, updateDoc]);
+  useRunFrameFeedback(runFrame, updateDoc);
 
   /**
    * Un corte detectado es un flanco: CADe para la simulación y muestra el error.
