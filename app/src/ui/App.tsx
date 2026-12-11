@@ -105,7 +105,7 @@ import {
   writeHandle,
 } from './files.ts';
 import { publishRevision } from './save-adapter.ts';
-import { projectIdFor, type RecoveryEntry } from './recovery-store.ts';
+import { projectIdFor } from './recovery-store.ts';
 import {
   beginSave,
   destinationOwnership,
@@ -313,6 +313,8 @@ import {
   recoveryStore,
 } from './app-constants.ts';
 import { useRunFrameFeedback, type RunFrame } from './use-run-frame-feedback.ts';
+import { useRecovery } from './use-recovery.ts';
+import { useExportToCade } from './use-export-cade.ts';
 import { closedContactsOf, detectedControlsOf, liveRecordsOf, motorDirectionsOf } from './simulation-view.ts';
 import {
   activationRank,
@@ -546,9 +548,6 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
    */
   const [saveAsOpen, setSaveAsOpen] = useState(false);
   const [saveAsTarget, setSaveAsTarget] = useState<'cade' | 'mixo'>('cade');
-  /** Copias buenas conservadas en el navegador, independientes del archivo actual. */
-  const [recoveryOpen, setRecoveryOpen] = useState(false);
-  const [recoveryEntries, setRecoveryEntries] = useState<RecoveryEntry[]>([]);
   /** Primer clic de un cable: origen. El segundo clic lo cierra. */
   const [wireStart, setWireStart] = useState<{ x: number; y: number } | null>(null);
   // Drop de archivos: profundidad de `dragenter` para que el aviso no parpadee
@@ -735,6 +734,16 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
     if (sonido) cue(sonido);
     toast(message, { duration: 2200 });
   }, []);
+  const {
+    recoveryOpen,
+    recoveryEntries,
+    openRecovery,
+    showRecovery,
+    closeRecovery,
+    downloadRecovery,
+    deleteRecovery,
+  } = useRecovery(fileNameRef, flash);
+  const exportToCade = useExportToCade(state, fileName, flash);
 
   /** Dueño capturado al abrir el diálogo de nombre de «Guardar como…». */
   const saveAsOwner = useRef<DocumentId | null>(null);
@@ -993,8 +1002,7 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
                 action: {
                   label: 'Ver copias',
                   onClick: () => {
-                    setRecoveryEntries(entries);
-                    setRecoveryOpen(true);
+                    showRecovery(entries);
                   },
                 },
               });
@@ -1015,7 +1023,7 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
       openText(text, name, handle);
       return true;
     },
-    [flash, openText],
+    [flash, openText, showRecovery],
   );
 
   /**
@@ -1528,58 +1536,6 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
     },
     [flash, revisionFor, updateDoc, writeSidecar],
   );
-
-  /** Abre el inventario de copias; nunca modifica el archivo del documento. */
-  const openRecovery = useCallback(async (): Promise<void> => {
-    setRecoveryEntries(await recoveryStore.list(projectIdFor(fileNameRef.current)));
-    setRecoveryOpen(true);
-  }, []);
-
-  const downloadRecovery = useCallback(
-    (entry: RecoveryEntry): void => {
-      // La copia conserva su extensión: si es un `.mixo`, sus bytes incluyen
-      // dibujo, atajos y manifiesto; renombrarla a `.cad` los perdería al
-      // volver a guardar.
-      const name = entry.name;
-      downloadBytes(entry.bytes, name);
-      flash(`descarga iniciada: ${name}; el archivo original no se reparó`);
-    },
-    [flash],
-  );
-
-  const deleteRecovery = useCallback(async (entry: RecoveryEntry): Promise<void> => {
-    await recoveryStore.delete({ projectId: entry.projectId, revisionId: entry.revisionId });
-    setRecoveryEntries(await recoveryStore.list(projectIdFor(fileNameRef.current)));
-  }, []);
-
-  /** Copia limpia para CADe, sin cambiar el archivo ni el modo actual. */
-  const exportToCade = useCallback(async (): Promise<void> => {
-    if (!state) return;
-    if (!roundTrips(state.text)) {
-      flash('no se exportó: el documento no re-parsea igual', 'error');
-      return;
-    }
-    const name = suggestedSaveName(fileName, false);
-    if (!hasFileSystemAccess()) {
-      downloadCade(state.text, name);
-      flash(`exportado ${name}`, 'guardar como');
-      return;
-    }
-    let picked: FileSystemFileHandle | null;
-    try {
-      picked = await pickSaveHandle(name, false);
-    } catch {
-      flash('no se exportó: no se pudo abrir el selector de destino', 'error');
-      return;
-    }
-    if (!picked) return;
-    try {
-      await writeHandle(picked, state.text);
-      flash(`exportado ${picked.name}`, 'guardar como');
-    } catch {
-      flash('no se exportó: no se pudo escribir el archivo', 'error');
-    }
-  }, [state, fileName, flash]);
 
   /**
    * Arranque con el primer ejemplo. StrictMode monta los efectos dos veces:
@@ -3786,7 +3742,7 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
         open={recoveryOpen}
         projectId={projectIdFor(fileNameRef.current)}
         entries={recoveryEntries}
-        onCancel={() => setRecoveryOpen(false)}
+        onCancel={closeRecovery}
         onDownload={downloadRecovery}
         onDelete={(entry) => void deleteRecovery(entry)}
       />
