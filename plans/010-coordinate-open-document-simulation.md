@@ -4,7 +4,7 @@
 
 | Status | Priority | Effort / risk | Depends on | Planned against |
 |---|---|---|---|---|
-| IN PROGRESS — Cuts 1–3 verified (unit 82/82, e2e 51/51). Cut 4 core implemented (coordinator + shared designator registry, policy a); unit 109/109 + e2e 17/17 open-documents incl. 3 "Simular todos" smoke (start/stop, no-join, view switch). Pending: coupling/8008/6009 e2e fixtures + all-or-none runtime-failure e2e + plan evidence + CI | P1 | L / high (document ownership, save integrity, async simulation) | 008/009 engine/session; preserve delivered 011 panels | Closure checked against `bfc1c42`; original plan against `a163641` |
+| IN PROGRESS — Cuts 1–4 verified. Cut 4 (policy a, shared designator registry) delivered: per-document runs, frozen membership, all-or-nothing start, labelled set stop, coil→contact coupling, 8008 assignment propagation, protection/changeover per instance, momentary press per document. Evidence: unit suite 1287 pass / 0 fail / 5 skips (the `wiring-performance` ratio flake is intermittent), e2e full suite 158 pass / 0 fail / 2 skips with `--workers=1` (with default workers the pre-existing contention flake `app-engine-fake.spec.ts:376` appears; it passes alone 14/14), `open-documents.spec.ts` 24/24 including 8 coordinated-run tests, `tsc --noEmit` and `pnpm build` OK. Pending: CI and plan closure review. | P1 | L / high (document ownership, save integrity, async simulation) | 008/009 engine/session; preserve delivered 011 panels | Closure checked against `bfc1c42`; original plan against `a163641` |
 
 ## Closure handoff
 
