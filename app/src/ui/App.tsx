@@ -183,7 +183,6 @@ import {
   type Engine,
   type ManagedExecutorFactory,
   type PhaseTag,
-  type SimulationFault,
 } from '../engine/index.ts';
 import {
   acknowledgeStop,
@@ -244,14 +243,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import {
   Menubar,
   MenubarLabel,
@@ -314,6 +305,9 @@ import {
 } from './app-constants.ts';
 import { useRunFrameFeedback, type RunFrame } from './use-run-frame-feedback.ts';
 import { useRecovery } from './use-recovery.ts';
+import { StatusBar } from './StatusBar.tsx';
+import { FaultDialog, type FaultDialogState } from './FaultDialog.tsx';
+import { CloseRequestDialog } from './CloseRequestDialog.tsx';
 import { useExportToCade } from './use-export-cade.ts';
 import { closedContactsOf, detectedControlsOf, liveRecordsOf, motorDirectionsOf } from './simulation-view.ts';
 import {
@@ -436,7 +430,7 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
    */
   const editingLocked = running || startPending;
   /** Fallo detectado: el diálogo nombra al dueño si la corrida es de otra pestaña. */
-  const [faultDialog, setFaultDialog] = useState<{ fault: SimulationFault; source: string | null } | null>(
+  const [faultDialog, setFaultDialog] = useState<FaultDialogState | null>(
     null,
   );
   /**
@@ -3497,46 +3491,24 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
           )}
         </div>
 
-        <footer className="relative z-10 flex h-[26px] shrink-0 items-center gap-3.5 border-t border-border bg-card px-3 font-mono text-[11px] tabular-nums text-muted-foreground shadow-chrome-up">
-          <span
-            className={cn('size-1.5 shrink-0 rounded-full', state.dirty ? 'bg-warn' : 'bg-wire')}
-            aria-hidden="true"
-          />
-          <span>{fileName}</span>
-          <span>{project.records.length} registros</span>
-          <span>{componentCount} componentes</span>
-          <span>{wireCount} cables</span>
-          <span>
-            {project.sheets.length} hoja{project.sheets.length === 1 ? '' : 's'}
-          </span>
-          <span className="flex-1" />
-          {snapshot ? (
-            <span>alimentación detectada</span>
-          ) : (
-            <span>sin alimentación en el dibujo</span>
-          )}
-          {simulation && (
-            <Badge variant={simulation.stable ? 'secondary' : 'destructive'} className="h-4 px-1.5 text-[10px]">
-              {simulation.stable ? 'simulación estable' : 'oscila'} · {simulation.energized.length}
-            </Badge>
-          )}
-          {allFindings.length > 0 && (
-            <Button
-              variant="destructive"
-              size="xs"
-              className="h-4 px-1.5 text-[10px]"
-              onClick={() => {
-                setSheetView('avisos');
-                setPropertiesOpen(true);
-              }}
-            >
-              {allFindings.length} aviso{allFindings.length === 1 ? '' : 's'}
-            </Button>
-          )}
-          {state.selection.length > 0 && <span>{state.selection.length} seleccionados</span>}
-          <span>{Math.round(zoom * 100)}%</span>
-          {placing !== null && <span>colocando código {placing} · esc para salir</span>}
-        </footer>
+        <StatusBar
+          fileName={fileName}
+          dirty={state.dirty}
+          recordCount={project.records.length}
+          componentCount={componentCount}
+          wireCount={wireCount}
+          sheetCount={project.sheets.length}
+          powered={snapshot !== null}
+          simulation={simulation}
+          findingCount={allFindings.length}
+          onShowFindings={() => {
+            setSheetView('avisos');
+            setPropertiesOpen(true);
+          }}
+          selectionCount={state.selection.length}
+          zoom={zoom}
+          placing={placing}
+        />
       </div>
 
       <Sheet open={propertiesOpen} onOpenChange={setPropertiesOpen} side="right">
@@ -3592,41 +3564,7 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
         </SheetContent>
       </Sheet>
 
-      {faultDialog !== null && (
-        <div className="fault-flash pointer-events-none fixed inset-0 z-40" aria-hidden="true" />
-      )}
-
-      <Dialog open={faultDialog !== null} onOpenChange={(open) => !open && setFaultDialog(null)}>
-        <DialogContent aria-describedby="fault-description">
-          <DialogHeader>
-            <DialogTitle>Error</DialogTitle>
-            <DialogDescription id="fault-description">
-              {faultDialog?.fault.kind === 'earth'
-                ? 'Se ha producido una derivación a tierra'
-                : 'Se ha producido un cortocircuito'}
-            </DialogDescription>
-          </DialogHeader>
-          {/* La corrida puede ser de otra pestaña: el corte se atribuye a su
-              dueño en vez de aparentar que es del documento visible. */}
-          {faultDialog?.source !== null && faultDialog !== null && (
-            <p className="text-xs text-foreground">
-              en «{faultDialog.source}», que sigue abierto en otra pestaña
-            </p>
-          )}
-          {faultDialog?.fault.shortNode ? (
-            <p className="text-xs text-muted-foreground">
-              Cruce de conductores en la hoja {faultDialog.fault.shortNode.sheet + 1}
-            </p>
-          ) : faultDialog && faultDialog.fault.recordIds.length > 0 ? (
-            <p className="text-xs text-muted-foreground">
-              Registros implicados: {faultDialog.fault.recordIds.join(', ')}
-            </p>
-          ) : null}
-          <DialogFooter>
-            <Button onClick={() => setFaultDialog(null)}>Aceptar</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <FaultDialog faultDialog={faultDialog} onClose={() => setFaultDialog(null)} />
 
       <TitleBlockDialog
         open={titleBlockOpen}
@@ -3681,54 +3619,14 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
         records={records}
       />
 
-      {/* Cierre de una pestaña con cambios: Guardar / Descartar / Cancelar. */}
-      <Dialog
-        open={closeRequest !== null}
-        onOpenChange={(next) => {
-          if (next) return;
+      <CloseRequestDialog
+        closeRequest={closeRequest}
+        onDismiss={() => {
           closeRequestRef.current = null;
           setCloseRequest(null);
         }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              {closeRequest?.step === 'unconfirmed'
-                ? 'La descarga no está confirmada'
-                : 'Cerrar con cambios sin guardar'}
-            </DialogTitle>
-            <DialogDescription>
-              {closeRequest?.step === 'unconfirmed'
-                ? `El navegador inició la descarga de «${closeRequest.name}», pero no confirma que el archivo se haya escrito. Si descartás el documento, la copia en memoria se pierde y sólo queda esa descarga.`
-                : `«${closeRequest?.name ?? ''}» tiene cambios sin guardar. Guardá una copia antes de cerrarlo o descartá esos cambios.`}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            {closeRequest?.step === 'unconfirmed' ? (
-              <>
-                <Button size="sm" variant="secondary" onClick={() => void resolveCloseRequest('cancelar')}>
-                  Volver al documento
-                </Button>
-                <Button size="sm" onClick={() => void resolveCloseRequest('descartar')}>
-                  Descartar de todos modos
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button size="sm" variant="secondary" onClick={() => void resolveCloseRequest('cancelar')}>
-                  Cancelar
-                </Button>
-                <Button size="sm" variant="secondary" onClick={() => void resolveCloseRequest('descartar')}>
-                  Descartar
-                </Button>
-                <Button size="sm" onClick={() => void resolveCloseRequest('guardar')}>
-                  Guardar
-                </Button>
-              </>
-            )}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        onResolve={(choice) => void resolveCloseRequest(choice)}
+      />
 
       <SaveAsDialog
         open={saveAsOpen}
