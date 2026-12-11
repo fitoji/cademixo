@@ -67,9 +67,10 @@ Fecha: 2026-12-10 · rama `main` · v0.20.3
 - ✅ **Guardado seguro de proyectos `.mixo`**: revisión verificada por relectura, apertura que rechaza sidecars inválidos sin reemplazar el documento y recuperación del dibujo como copia.
 - ✅ **Copias recuperables fuera del archivo candidato**: generación previa en IndexedDB antes de reemplazar, rotación sólo después de verificar la sucesora y menú «Recuperar versión…» que nunca repara el original. Ver [recuperación](docs/recuperacion-mixo.md).
 - ✅ **Frontera React ↔ motor**: contrato v1 serializable, runtime TypeScript y fachada; la UI ya no importa solver/netlist.
+- ✅ **Integración experimental del motor Rust**: `main` incluye un adaptador opcional para ejecutar el binario Rust como subproceso. TypeScript sigue siendo el motor predeterminado.
 
 **En curso (Fase 5)**
-- 🟡 Empaquetado de escritorio (macOS y Windows): hoy se usa `pnpm dev` / `pnpm build`; todavía no hay configuración Tauri.
+- 🟡 **Empaquetado de escritorio**: hay una [preview Tauri para macOS](https://github.com/fitoji/cademixo/tree/282bf82f8d0defc290e17faefca6187c7ad4fa9a) en una rama separada. Mantiene React/SVG y el motor TypeScript; no es una distribución oficial. Windows sigue pendiente.
 - 🟡 Ciclo de integración continua: no hay workflows de GitHub Actions (ver [roadmap](docs/cademixo-roadmap.md), §4.1-C).
 
 **Limitaciones declaradas**
@@ -89,8 +90,8 @@ El orden de las próximas tareas, las versiones y las puertas de salida viven en
 - **TypeScript** ejecutado por Node 24 sin build (type stripping nativo) en el núcleo; tests con `node:test` y sin dependencias.
 - **Vite + React + SVG** para la UI, con **Tailwind**, **shadcn/ui** y **UI SDK** en los componentes interactivos.
 - **Playwright** para pruebas E2E en Chrome.
-- **Contrato de motor v1** en `app/src/engine/`: DTOs serializables, puerto, runtime TypeScript y fachada; preparado para una implementación Rust futura sin cambiar la UI.
-- A futuro: **Tauri** para el binario de escritorio (macOS y Windows).
+- **Contrato de motor v1** en `app/src/engine/`: DTOs serializables, runtime TypeScript predeterminado y adaptador opcional al motor Rust.
+- **Tauri** para la preview de escritorio en macOS, en una rama separada.
 
 ## Uso
 
@@ -230,7 +231,13 @@ El motor quedó detrás de un contrato serializable versionado (`protocolVersion
 
 La semántica eléctrica, el determinismo, los resultados y los diagnósticos son responsabilidad del motor. El editor conserva la edición geométrica y el formato; la aplicación traduce el modelo persistido a DTOs y adapta las respuestas; la UI solo invoca casos de uso y pinta resultados. El contrato no expone `Network`, `Map` ni estructuras internas del solver.
 
-Esta fase no cambió el formato de archivo, el comportamiento eléctrico ni el transporte. El prototipo Rust y la elección de transporte (worker/WASM/IPC) quedan para después: [ADR de la frontera](docs/adr-frontera-react-motor-rust.md) y [plan original](docs/plan-frontera-react-motor-rust.md).
+El **motor Rust sin interfaz gráfica** vive en [`rust-headless-parity` (`12e2511`)](https://github.com/fitoji/cademixo/tree/12e2511a019ef5e5364048368af201203a5b99f5). Implementa el mismo contrato v1 y se comparó con TypeScript en tres circuitos de prueba. Esa cobertura no implica paridad completa.
+
+Lo que sí está en `main` es el **adaptador de desarrollo y pruebas**: un host externo inicia el binario y le envía solicitudes v1 en JSON, una por línea. La app web no necesita Rust y no cambia de motor automáticamente. La preview de Tauri tampoco activa ese adaptador.
+
+En un [A/B reproducible con el circuito real PR2](docs/reportes/rust-engine-ab.md) (113 registros), ambos motores devolvieron las mismas respuestas v1 para los casos probados. Con el subproceso ya iniciado, Rust tardó más en cargar el circuito y la simulación fue comparable. La confirmación de una edición se midió aparte en el navegador con TypeScript: **15 ms de mediana** en ese circuito. Falta medir con proyectos reales de mayor tamaño antes de decidir si conviene ampliar la integración.
+
+Detalles: [ADR de la frontera](docs/adr-frontera-react-motor-rust.md) · [Plan 007: paridad del motor Rust](plans/007-headless-rust-engine-parity.md) · [Plan 009: integración opcional](plans/009-recover-executor-and-add-opt-in-rust-adapter.md).
 
 ## Informes y auditorías
 
