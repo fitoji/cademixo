@@ -75,7 +75,7 @@ import {
 import { addSheetBlockReason, addSheetCandidate, addSheetMessage, titleBlockOfSheet } from '../editor/add-sheet.ts';
 import { buildNetwork, validate } from '../editor/network.ts';
 import { DEFAULT_VISIBLE_ROWS, titleBlockLayout } from '../model/title-block-layout.ts';
-import { apparatusKey, boundsOf, roundTrips, type CadeRecordModel } from '../model/project.ts';
+import { LAMP_COLORS, apparatusKey, boundsOf, roundTrips, type CadeRecordModel } from '../model/project.ts';
 import type { OrientationAction } from '../model/orientation.ts';
 import {
   SIMULATION_TICK_MS,
@@ -131,6 +131,8 @@ import {
 import { isApplePlatform, isTypingTarget, ownsSpaceKey, useShortcut, useShortcutHint } from './shortcuts.ts';
 import { getBindings, keyEventToKeys, subscribeBindings } from './shortcut-bindings.ts';
 import { SimulationEventPanel } from './SimulationEventPanel.tsx';
+import { CircuitControlsPanel, type CircuitButtonRow, type CircuitLampRow } from './CircuitControlsPanel.tsx';
+import { controlLampOn, detectCircuitControls } from './circuit-controls.ts';
 import { VirtualControlsPanel } from './VirtualControlsPanel.tsx';
 import {
   PIN_REJECTION_TEXT,
@@ -2213,6 +2215,37 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
     return out;
   }, [simulation, project]);
 
+  /**
+   * Mandos detectados del dibujo comprometido: se recalculan al cambiar el
+   * documento o la hoja, sin lista guardada. Las lámparas leen el mismo conjunto
+   * de aparatos energizados que pinta el lienzo.
+   */
+  const detectedControls = useMemo(() => {
+    const empty: { buttons: CircuitButtonRow[]; lamps: CircuitLampRow[] } = { buttons: [], lamps: [] };
+    if (!project || !state) return empty;
+    const records = project.records;
+    const found = detectCircuitControls(records, activeSheet);
+    const pressed = new Set(pressedRecords);
+    return {
+      buttons: found.buttons.map((rec) => {
+        const estado = controlStateText(rec, { running, pressed, positions });
+        return {
+          id: rec.id,
+          label: pinnedLabel(records, rec),
+          state: estado,
+          on: controlLampOn(estado),
+          usable: running,
+        };
+      }),
+      lamps: found.lamps.map((rec) => ({
+        id: rec.id,
+        label: pinnedLabel(records, rec),
+        lit: live.has(rec.id),
+        color: rec.lampColor === null ? null : LAMP_COLORS[rec.lampColor],
+      })),
+    };
+  }, [project, state, activeSheet, pressedRecords, running, positions, live]);
+
   /** Sentido de giro por motor, leído de la topología trifásica (no del contactor). */
   const motorDirection = useMemo(
     () =>
@@ -3328,6 +3361,12 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
                       >
                         Controles fijados
                       </MenubarCheckboxItem>
+                      <MenubarCheckboxItem
+                        checked={settings.controlesDetectados}
+                        onCheckedChange={(checked) => setSettings({ controlesDetectados: checked === true })}
+                      >
+                        Mandos del circuito
+                      </MenubarCheckboxItem>
                       {/* La sección vive dentro del Inspector: marcarla lo abre
                           en su vista de siempre. Cerrar el Inspector no la
                           apaga, y ocultarla no cierra el Inspector. */}
@@ -3748,7 +3787,7 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
               comparten un único host, que no existe si los dos están
               ocultos. Con el Inspector abierto la franja se retira el ancho
               del cajón: sus botones quedan fuera del drawer, no debajo. */}
-          {(settings.registroSimulacion || settings.controlesFijados) && (
+          {(settings.registroSimulacion || settings.controlesFijados || settings.controlesDetectados) && (
             <div
               className="flex shrink-0 flex-col"
               style={propertiesOpen ? { marginRight: INSPECTOR_DRAWER_WIDTH } : undefined}
@@ -3771,6 +3810,17 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
                   onClose={() => setSettings({ controlesFijados: false })}
                   onUse={usePinnedControl}
                   onUnpin={unpinControl}
+                />
+              )}
+              {settings.controlesDetectados && (
+                <CircuitControlsPanel
+                  buttons={detectedControls.buttons}
+                  lamps={detectedControls.lamps}
+                  running={running}
+                  onClose={() => setSettings({ controlesDetectados: false })}
+                  onUse={(id) => {
+                    activateRecord(id);
+                  }}
                 />
               )}
             </div>

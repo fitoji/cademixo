@@ -6,8 +6,8 @@
  * orientación de los paneles de componentes y el auto cierre—, qué suena
  * (`sonidosInterfaz`, `sonidosSimulacion`, S7), con su mute maestro
  * (`silenciado`, S9), el zumbido del motor (`sonidoMotor`, S10) y la visibilidad
- * de las vistas de simulación (`registroSimulacion`, `controlesFijados` y
- * `conexionesInspector`, 011). Viven fuera de React para que el diálogo de
+ * de las vistas de simulación (`registroSimulacion`, `controlesFijados`,
+ * `controlesDetectados` y `conexionesInspector`, 011). Viven fuera de React para que el diálogo de
  * configuración, el lienzo, la paleta y el motor de sonido compartan el valor;
  * la UI se suscribe con `useSyncExternalStore`.
  *
@@ -53,6 +53,13 @@ export type Settings = {
    * Arranca apagado y ausente/inválido cae a apagado.
    */
   controlesFijados: boolean;
+  /**
+   * Muestra los mandos detectados en el dibujo (pulsadores, interruptores,
+   * conmutadores y lámparas) en el borde del área de trabajo. Es sólo
+   * visibilidad: la detección se recalcula del documento comprometido.
+   * Arranca apagada y ausente/inválido cae a apagada.
+   */
+  controlesDetectados: boolean;
   /**
    * Muestra la sección «Conexiones» dentro del Inspector de Propiedades. Es sólo
    * visibilidad: no elige la vista del Inspector, no cambia la tabla flotante y
@@ -103,6 +110,7 @@ export function serializeSettings(settings: Settings): string {
     autoCierre: settings.autoCierre,
     registroSimulacion: settings.registroSimulacion,
     controlesFijados: settings.controlesFijados,
+    controlesDetectados: settings.controlesDetectados,
     conexionesInspector: settings.conexionesInspector,
     sonidosInterfaz: settings.sonidosInterfaz,
     sonidosSimulacion: settings.sonidosSimulacion,

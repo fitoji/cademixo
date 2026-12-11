@@ -790,6 +790,70 @@
   color: var(--primary);
 }
 
+/*
+ * Mandos detectados del circuito: lámpara de estado compartida por los cuatro
+ * mundos. La luz es redundante —la fila siempre dice el estado con palabras— y
+ * no se anima: en un borde de trabajo el movimiento permanente es ruido.
+ */
+.mando-lampara {
+  position: relative;
+  border-color: var(--border);
+  background: var(--card);
+}
+
+/* El punto interior lleva el estado; el aro sólo enmarca el instrumento. */
+.mando-lampara::after {
+  position: absolute;
+  inset: 3px;
+  border-radius: inherit;
+  background: color-mix(in oklab, var(--muted) 65%, var(--card));
+  content: '';
+}
+
+/* Los mandos no tienen color propio: su luz es la del estado de la corrida. */
+.mando-lampara[data-lamp-on='true'] {
+  border-color: color-mix(in oklab, var(--lamp-color, var(--primary)) 70%, var(--border));
+}
+
+.mando-lampara[data-lamp-on='true']::after {
+  background: var(--lamp-color, var(--primary));
+}
+
+/*
+ * Las lámparas del dibujo sí traen color (LAMP_COLORS). Se mapea al token de
+ * tema, así que rojo/ámbar/verde siguen siendo la tinta del plano dentro del
+ * dibujo y aquí sólo aparecen cuando el registro dice que esa lámpara es así.
+ */
+.mando-lampara[data-lamp-color] { --lamp-color: var(--lamp-gris); }
+.mando-lampara[data-lamp-color='verde'] { --lamp-color: var(--lamp-verde); }
+.mando-lampara[data-lamp-color='rojo'] { --lamp-color: var(--lamp-rojo); }
+.mando-lampara[data-lamp-color='amarillo'] { --lamp-color: var(--lamp-amarillo); }
+.mando-lampara[data-lamp-color='azul'] { --lamp-color: var(--lamp-azul); }
+.mando-lampara[data-lamp-color='gris'] { --lamp-color: var(--lamp-gris); }
+
+/* La fila entera es el mando: el hover dice qué se va a accionar. */
+@media (hover: hover) {
+  .mando-fila-boton:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--primary) 8%, var(--card));
+  }
+}
+
+@media (forced-colors: active) {
+  .mando-lampara {
+    border-color: ButtonText;
+    background: ButtonFace;
+  }
+
+  .mando-lampara[data-lamp-on='true'] {
+    border-color: Highlight;
+    background: Highlight;
+  }
+
+  .mando-lampara[data-lamp-on='true']::after {
+    background: Highlight;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root.neon [role='status'][data-run-document] {
     animation: none;

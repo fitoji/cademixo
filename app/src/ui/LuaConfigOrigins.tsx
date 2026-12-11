@@ -14,6 +14,7 @@ const settingLabels: Readonly<Record<keyof EffectiveSettings, string>> = {
   autoCierre: 'Auto cierre',
   registroSimulacion: 'Registro de simulación',
   controlesFijados: 'Controles fijados',
+  controlesDetectados: 'Mandos del circuito',
   conexionesInspector: 'Conexiones en el Inspector',
   sonidosInterfaz: 'Sonidos de interfaz',
   sonidosSimulacion: 'Sonidos de simulación',

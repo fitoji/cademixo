@@ -19,6 +19,7 @@
         "autoCierre": { "type": "boolean" },
         "registroSimulacion": { "type": "boolean" },
         "controlesFijados": { "type": "boolean" },
+        "controlesDetectados": { "type": "boolean" },
         "conexionesInspector": { "type": "boolean" },
         "sonidosInterfaz": { "type": "boolean" },
         "sonidosSimulacion": { "type": "boolean" },

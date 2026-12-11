@@ -35,7 +35,7 @@ type Props = {
  * (que también puede ser Enter) no accionen por segunda vez. El clic nativo
  * sigue saliendo igual.
  */
-function cortarTeclaDeAccion(event: { key: string; stopPropagation: () => void }): void {
+export function cortarTeclaDeAccion(event: { key: string; stopPropagation: () => void }): void {
   if (event.key === ' ' || event.key === 'Spacebar' || event.key === 'Enter') {
     event.stopPropagation();
   }

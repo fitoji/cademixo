@@ -40,6 +40,7 @@ test('sin nada guardado valen los ajustes por defecto', () => {
     wireDraw: 'clics',
     registroSimulacion: false,
     controlesFijados: false,
+    controlesDetectados: false,
     conexionesInspector: false,
   });
 });
@@ -66,6 +67,7 @@ test('un objeto parcial completa cada campo con su default', () => {
     wireDraw: 'clics',
     registroSimulacion: false,
     controlesFijados: false,
+    controlesDetectados: false,
     conexionesInspector: false,
   });
   assert.deepEqual(parseSettings('{"autoCierre":true}'), {
@@ -81,6 +83,7 @@ test('un objeto parcial completa cada campo con su default', () => {
     wireDraw: 'clics',
     registroSimulacion: false,
     controlesFijados: false,
+    controlesDetectados: false,
     conexionesInspector: false,
   });
 });
@@ -100,6 +103,7 @@ test('un valor desconocido cae sólo al default de su campo', () => {
     wireDraw: 'clics',
     registroSimulacion: false,
     controlesFijados: false,
+    controlesDetectados: false,
     conexionesInspector: false,
   });
   assert.deepEqual(parseSettings('{"pinSize":"chico","wireWidth":"fino"}'), {
@@ -115,6 +119,7 @@ test('un valor desconocido cae sólo al default de su campo', () => {
     wireDraw: 'clics',
     registroSimulacion: false,
     controlesFijados: false,
+    controlesDetectados: false,
     conexionesInspector: false,
   });
 });
@@ -135,6 +140,7 @@ test('un tipo equivocado cae sólo al default de su campo', () => {
     wireDraw: 'clics',
     registroSimulacion: false,
     controlesFijados: false,
+    controlesDetectados: false,
     conexionesInspector: false,
   });
 });
@@ -160,6 +166,7 @@ test('serializar y volver a parsear devuelve los mismos ajustes', () => {
       wireDraw: 'clics',
       registroSimulacion: false,
       controlesFijados: false,
+      controlesDetectados: false,
       conexionesInspector: false,
     },
     {
@@ -175,6 +182,7 @@ test('serializar y volver a parsear devuelve los mismos ajustes', () => {
       wireDraw: 'clics',
       registroSimulacion: false,
       controlesFijados: false,
+      controlesDetectados: false,
       conexionesInspector: false,
     },
   ] as const;
@@ -194,6 +202,7 @@ test('serializar y volver a parsear devuelve los mismos ajustes', () => {
     wireDraw: 'clics',
     registroSimulacion: false,
     controlesFijados: false,
+    controlesDetectados: false,
     conexionesInspector: false,
   });
   assert.deepEqual(JSON.parse(text), {
@@ -209,6 +218,7 @@ test('serializar y volver a parsear devuelve los mismos ajustes', () => {
     wireDraw: 'clics',
     registroSimulacion: false,
     controlesFijados: false,
+    controlesDetectados: false,
     conexionesInspector: false,
   });
 });
@@ -245,6 +255,7 @@ test('una orientación inválida cae a horizontal sin tocar los otros campos', (
     wireDraw: 'clics',
     registroSimulacion: false,
     controlesFijados: false,
+    controlesDetectados: false,
     conexionesInspector: false,
   });
 });
@@ -364,6 +375,7 @@ test('sin storage el store arranca en los defaults y avisa sólo al cambiar', ()
     wireDraw: 'clics',
     registroSimulacion: false,
     controlesFijados: false,
+    controlesDetectados: false,
     conexionesInspector: false,
   });
   assert.equal(avisos, 1);
@@ -382,6 +394,7 @@ test('sin storage el store arranca en los defaults y avisa sólo al cambiar', ()
     wireDraw: 'clics',
     registroSimulacion: false,
     controlesFijados: false,
+    controlesDetectados: false,
     conexionesInspector: false,
   });
   assert.equal(avisos, 2);
@@ -431,6 +444,7 @@ test('setSettings persiste el objeto mezclado bajo la clave y no escribe si nada
       wireDraw: 'clics',
       registroSimulacion: false,
       controlesFijados: false,
+      controlesDetectados: false,
       conexionesInspector: false,
     });
     assert.deepEqual(JSON.parse(store.get(CONFIG_STORAGE_KEY)!).ui.settings, getSettings());
@@ -503,6 +517,7 @@ test('un localStorage viejo sin los sonidos sigue funcionando con los defaults',
     wireDraw: 'clics',
     registroSimulacion: false,
     controlesFijados: false,
+    controlesDetectados: false,
     conexionesInspector: false,
   });
   // Interfaz, simulación y motor suenan de entrada.
@@ -526,6 +541,7 @@ test('un valor que no es booleano cae sólo al default de su campo de sonido', (
     wireDraw: 'clics',
     registroSimulacion: false,
     controlesFijados: false,
+    controlesDetectados: false,
     conexionesInspector: false,
   });
   // El campo inválido no arrastra al otro: el que vale, se respeta.
@@ -555,6 +571,7 @@ test('un localStorage sin el mute parsea con el sonido prendido', () => {
     wireDraw: 'clics',
     registroSimulacion: false,
     controlesFijados: false,
+    controlesDetectados: false,
     conexionesInspector: false,
   });
 });
@@ -579,6 +596,7 @@ test('un valor que no es booleano en el mute cae sólo al default de ese campo',
     wireDraw: 'clics',
     registroSimulacion: false,
     controlesFijados: false,
+    controlesDetectados: false,
     conexionesInspector: false,
   });
 });
@@ -603,6 +621,7 @@ test('un localStorage sin el zumbido del motor lo deja prendido', () => {
     wireDraw: 'clics',
     registroSimulacion: false,
     controlesFijados: false,
+    controlesDetectados: false,
     conexionesInspector: false,
   });
   // Y el interruptor guardado vuelve tal cual.
@@ -627,6 +646,7 @@ test('un valor que no es booleano en el zumbido cae sólo al default de ese camp
     wireDraw: 'clics',
     registroSimulacion: false,
     controlesFijados: false,
+    controlesDetectados: false,
     conexionesInspector: false,
   });
 });
@@ -711,6 +731,25 @@ test('la visibilidad de los controles fijados sobrevive el round-trip de seriali
   const guardado = serializeSettings({ ...DEFAULT_SETTINGS, controlesFijados: true });
   assert.equal(JSON.parse(guardado).controlesFijados, true);
   assert.equal(parseSettings(guardado).controlesFijados, true);
+  assert.deepEqual(parseSettings(serializeSettings(DEFAULT_SETTINGS)), DEFAULT_SETTINGS);
+});
+
+// --- Mandos detectados del circuito ---------------------------------------
+
+test('los mandos detectados arrancan apagados y sólo se encienden con un booleano', () => {
+  assert.equal(DEFAULT_SETTINGS.controlesDetectados, false);
+  assert.equal(parseSettings(null).controlesDetectados, false);
+  assert.equal(parseSettings('{}').controlesDetectados, false);
+  assert.equal(parseSettings('{"controlesDetectados":true}').controlesDetectados, true);
+  assert.equal(parseSettings('{"controlesDetectados":"si"}').controlesDetectados, false);
+  assert.equal(parseSettings('{"controlesDetectados":1}').controlesDetectados, false);
+  assert.equal(parseSettings('{"controlesFijados":true}').controlesDetectados, false);
+});
+
+test('la visibilidad de los mandos detectados sobrevive el round-trip', () => {
+  const guardado = serializeSettings({ ...DEFAULT_SETTINGS, controlesDetectados: true });
+  assert.equal(JSON.parse(guardado).controlesDetectados, true);
+  assert.equal(parseSettings(guardado).controlesDetectados, true);
   assert.deepEqual(parseSettings(serializeSettings(DEFAULT_SETTINGS)), DEFAULT_SETTINGS);
 });
 

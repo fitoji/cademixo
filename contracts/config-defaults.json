@@ -7,6 +7,7 @@
     "autoCierre": false,
     "registroSimulacion": false,
     "controlesFijados": false,
+    "controlesDetectados": false,
     "conexionesInspector": false,
     "sonidosInterfaz": true,
     "sonidosSimulacion": true,
