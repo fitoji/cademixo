@@ -75,7 +75,7 @@ import {
 import { addSheetBlockReason, addSheetCandidate, addSheetMessage, titleBlockOfSheet } from '../editor/add-sheet.ts';
 import { buildNetwork, validate } from '../editor/network.ts';
 import { DEFAULT_VISIBLE_ROWS, titleBlockLayout } from '../model/title-block-layout.ts';
-import { LAMP_COLORS, apparatusKey, boundsOf, roundTrips, type CadeRecordModel } from '../model/project.ts';
+import { apparatusKey, boundsOf, roundTrips, type CadeRecordModel } from '../model/project.ts';
 import type { OrientationAction } from '../model/orientation.ts';
 import {
   SIMULATION_TICK_MS,
@@ -84,7 +84,6 @@ import {
   isChangeover,
   isMomentary,
   isPushable,
-  specOf,
 } from '../model/component-spec.ts';
 import type { Point } from '../editor/pins.ts';
 import { Canvas } from './Canvas.tsx';
@@ -130,8 +129,7 @@ import {
 import { isApplePlatform, isTypingTarget, ownsSpaceKey, useShortcut, useShortcutHint } from './shortcuts.ts';
 import { getBindings, keyEventToKeys, subscribeBindings } from './shortcut-bindings.ts';
 import { SimulationEventPanel } from './SimulationEventPanel.tsx';
-import { CircuitControlsPanel, type CircuitButtonRow, type CircuitLampRow } from './CircuitControlsPanel.tsx';
-import { controlLampOn, detectCircuitControls } from './circuit-controls.ts';
+import { CircuitControlsPanel } from './CircuitControlsPanel.tsx';
 import { VirtualControlsPanel } from './VirtualControlsPanel.tsx';
 import {
   PIN_REJECTION_TEXT,
@@ -315,6 +313,7 @@ import {
   recoveryStore,
 } from './app-constants.ts';
 import { useRunFrameFeedback, type RunFrame } from './use-run-frame-feedback.ts';
+import { closedContactsOf, detectedControlsOf, liveRecordsOf, motorDirectionsOf } from './simulation-view.ts';
 import {
   activationRank,
   energizedMotorsOf,
@@ -2007,57 +2006,16 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
   }, [startPending, simulation, run, flash]);
 
   /** Registros cuyo aparato quedó energizado: bobina, lámpara o motor. */
-  const live = useMemo(() => {
-    const out = new Set<number>();
-    if (!simulation || !project) return out;
-    const loaded = new Set<number>();
-    for (const id of simulation.loads) loaded.add(Number(id.split(':')[0]));
-    for (const rec of project.records) {
-      if (rec.kind !== 'component') continue;
-      if (simulation.energized.includes(apparatusKey(rec)) || loaded.has(rec.id)) out.add(rec.id);
-    }
-    return out;
-  }, [simulation, project]);
+  const live = useMemo(() => liveRecordsOf(simulation, project), [simulation, project]);
 
-  /**
-   * Mandos detectados del dibujo comprometido: se recalculan al cambiar el
-   * documento o la hoja, sin lista guardada. Las lámparas leen el mismo conjunto
-   * de aparatos energizados que pinta el lienzo.
-   */
-  const detectedControls = useMemo(() => {
-    const empty: { buttons: CircuitButtonRow[]; lamps: CircuitLampRow[] } = { buttons: [], lamps: [] };
-    if (!project || !state) return empty;
-    const records = project.records;
-    const found = detectCircuitControls(records, activeSheet);
-    const pressed = new Set(pressedRecords);
-    return {
-      buttons: found.buttons.map((rec) => {
-        const estado = controlStateText(rec, { running, pressed, positions });
-        return {
-          id: rec.id,
-          label: pinnedLabel(records, rec),
-          state: estado,
-          on: controlLampOn(estado),
-          usable: running,
-        };
-      }),
-      lamps: found.lamps.map((rec) => ({
-        id: rec.id,
-        label: pinnedLabel(records, rec),
-        lit: live.has(rec.id),
-        color: rec.lampColor === null ? null : LAMP_COLORS[rec.lampColor],
-      })),
-    };
-  }, [project, state, activeSheet, pressedRecords, running, positions, live]);
+  /** Mandos detectados del dibujo comprometido (ver `detectedControlsOf`). */
+  const detectedControls = useMemo(
+    () => detectedControlsOf({ project, sheet: activeSheet, pressedRecords, running, positions, live }),
+    [project, activeSheet, pressedRecords, running, positions, live],
+  );
 
   /** Sentido de giro por motor, leído de la topología trifásica (no del contactor). */
-  const motorDirection = useMemo(
-    () =>
-      simulation
-        ? new Map<number, 1 | -1>(simulation.motorDirections.map((d) => [d.recordId, d.direction] as [number, 1 | -1]))
-        : new Map<number, 1 | -1>(),
-    [simulation],
-  );
+  const motorDirection = useMemo(() => motorDirectionsOf(simulation), [simulation]);
 
   /**
    * Motores energizados (S10): los mismos que el lienzo dibuja girando, pero
@@ -2099,59 +2057,11 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
     });
   }, [humMotors, humRunning, humBackground, settings.silenciado, settings.sonidoMotor]);
 
-  /**
-   * Contactos cerrados en este estado: la hoja se dibuja apoyada.
-   *
-   * El solver informa los dispositivos que conducen, pero un contacto auxiliar
-   * no está entre ellos: su estado lo manda el aparato del mismo designador.
-   * Por eso además se miran los contactos NA (7000/2001) de un aparato
-   * energizado y se abren los NC (7001) del mismo aparato.
-   *
-   * El conmutador (8018) es el caso aparte: de sus dos salidas sólo una
-   * conduce, y "apoyada" es la de la posición de reposo. El lienzo rota las dos
-   * cuchillas al revés, así que hay que decirle cuál está apoyada.
-   */
-  const closedContacts = useMemo(() => {
-    const out = new Set<number>();
-    if (!simulation || !project) return out;
-    const byId = new Map(project.records.map((r) => [r.id, r]));
-    // Conmutados de tres bornes: tienen dos tiros (0-1 en reposo, 0-2 al
-    // accionar) y el símbolo está dibujado en una de las dos poses, así que el
-    // registro cuenta con el tiro que le toca según su polaridad: para un
-    // aparato de reposo abierto (8003) la pose activa es el 0-2, y para uno de
-    // reposo cerrado (8015) es el 0-1. Sin esto el símbolo se dibujaría al
-    // revés en uno de los dos casos.
-    const twoThrow = new Set<number>();
-    for (const device of snapshot ? snapshot.devices : []) {
-      if (device.id.endsWith(':0-2')) twoThrow.add(Number(device.id.split(':')[0]));
-    }
-    for (const id of simulation.closed) {
-      const [head, pair] = id.split(':');
-      const recordId = Number(head);
-      const rec = byId.get(recordId);
-      if (rec && isChangeover(rec.code)) {
-        if ((positions[String(recordId)] ?? 0) === 0) out.add(recordId);
-        continue;
-      }
-      if (rec && twoThrow.has(recordId)) {
-        const wants = specOf(rec.code).rest === 'closed' ? '0-1' : '0-2';
-        if (pair !== wants) continue;
-      }
-      out.add(recordId);
-    }
-    for (const rec of project.records) {
-      if (rec.kind !== 'component') continue;
-      if (rec.code !== 7000 && rec.code !== 7001 && rec.code !== 2001) continue;
-      const live = simulation.energized.includes(apparatusKey(rec));
-      if (rec.code === 7001) {
-        if (!live) out.add(rec.id);
-        else out.delete(rec.id);
-      } else if (live) {
-        out.add(rec.id);
-      }
-    }
-    return out;
-  }, [simulation, project, positions, snapshot]);
+  /** Contactos cerrados en este estado (ver `closedContactsOf`). */
+  const closedContacts = useMemo(
+    () => closedContactsOf(simulation, project, positions, snapshot),
+    [simulation, project, positions, snapshot],
+  );
 
   /**
    * Tramos con tensión y sentido de la corriente: lazo completo desde la fase,
