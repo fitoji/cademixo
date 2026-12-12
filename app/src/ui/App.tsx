@@ -1,16 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { JSX } from 'react';
-import {
-  MoonIcon,
-  PlayIcon,
-  SquareIcon,
-  Redo2Icon,
-  SaveIcon,
-  SunIcon,
-  Undo2Icon,
-  Volume2Icon,
-  VolumeXIcon,
-} from 'lucide-react';
 import { toast } from 'sonner';
 import pkg from '../../package.json';
 import mascotUrl from '../mascot.webp';
@@ -209,8 +198,6 @@ import {
   writeComponentBindings,
   type ComponentShortcuts,
 } from './component-shortcuts.ts';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import {
   Sheet,
   SheetClose,
@@ -222,7 +209,6 @@ import {
 import {
   Menubar,
 } from '@/components/ui/menubar';
-import { Separator } from '@/components/ui/separator';
 import { Spinner } from '@/components/ui/spinner';
 import { Resizable, ResizableHandle, ResizablePanel } from '@/components/ui/resizable';
 import { Toaster } from '@/components/ui/sonner';
@@ -244,7 +230,6 @@ import { getSettings, setSettings, setStyleDefaults, subscribeSettings, wireStro
 import {
   applyAppearance,
   gridForStyle,
-  parseStyle,
   persistMode,
   persistStyle,
   readMode,
@@ -271,6 +256,8 @@ import {
 import { useRunFrameFeedback, type RunFrame } from './use-run-frame-feedback.ts';
 import { useRecovery } from './use-recovery.ts';
 import { StatusBar } from './StatusBar.tsx';
+import { RunStatusBadges } from './RunStatusBadges.tsx';
+import { HeaderControls } from './HeaderControls.tsx';
 import { FileMenu } from './FileMenu.tsx';
 import { EditMenu } from './EditMenu.tsx';
 import { ViewMenu } from './ViewMenu.tsx';
@@ -2883,191 +2870,42 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
             onClose={requestClose}
           />
 
-          {/* Marca de la corrida: dice A QUÉ documento pertenece, porque la
-              pestaña que simula puede no ser la que se está mirando. Las
-              palabras acompañan al punto: nunca se informa sólo con color. */}
-          {runActive && (
-            <span
-              role="status"
-              data-run-document={runOwnerId ?? undefined}
-              data-run-mode={allMode ? 'all' : 'single'}
-              aria-label={`Simulación en curso en «${runName}»`}
-              title={`Simulación en curso en «${runName}»`}
-              className="flex h-[18px] max-w-[190px] shrink-0 items-center gap-1 rounded-[min(var(--radius-sm),4px)] border border-border bg-muted/70 px-1.5 font-mono text-[10.5px] whitespace-nowrap text-muted-foreground"
-            >
-              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-wire" />
-              <span className="shrink-0">{(allMode ? participantIdsOf(simulationState).some((id) => runOf(simulationState, id)?.running) : run?.running) ? 'simulando' : 'iniciando'}</span>
-              <span className="truncate text-foreground">{runName}</span>
-            </span>
-          )}
+          <RunStatusBadges
+            runActive={runActive}
+            runOwnerId={runOwnerId}
+            allMode={allMode}
+            runName={runName}
+            runStarted={
+              allMode
+                ? participantIdsOf(simulationState).some((id) => runOf(simulationState, id)?.running)
+                : (run?.running ?? false)
+            }
+            stoppedBy={simulationState.stoppedBy}
+            stoppedByName={stoppedByName}
+            onAcknowledgeStop={() => updateSimulation(acknowledgeStop)}
+          />
 
-          {/* Parada etiquetada (S2): el conjunto se detuvo por la falla de un
-              documento concreto. El aviso se descarta; el corte retenido del
-              documento queda, porque son cosas distintas. */}
-          {simulationState.stoppedBy !== null && (
-            <span
-              role="status"
-              data-run-stopped-by={simulationState.stoppedBy}
-              aria-label={`La falla de «${stoppedByName}» detuvo el conjunto`}
-              title={`La falla de «${stoppedByName}» detuvo el conjunto`}
-              className="flex h-[18px] max-w-[240px] shrink-0 items-center gap-1 rounded-[min(var(--radius-sm),4px)] border border-border bg-muted/70 px-1.5 font-mono text-[10.5px] whitespace-nowrap text-muted-foreground"
-            >
-              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-destructive" />
-              <span className="truncate text-foreground">{stoppedByName}</span>
-              <span className="shrink-0">detuvo el conjunto</span>
-              <button
-                type="button"
-                aria-label="Descartar el aviso de la falla"
-                className="shrink-0 rounded-[2px] px-0.5 hover:text-foreground"
-                onClick={() => updateSimulation(acknowledgeStop)}
-              >
-                ×
-              </button>
-            </span>
-          )}
-
-          {documentMode === 'mixo' && (
-            <Badge variant="secondary" className="h-4 shrink-0 px-1.5 text-[10px]">
-              cadeMixo
-            </Badge>
-          )}
-
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Deshacer"
-                disabled={state.past.length === 0 || editingLocked}
-                onClick={deshacer}
-              >
-                <Undo2Icon />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Deshacer ({hintUndo})</TooltipContent>
-          </Tooltip>
-
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Rehacer"
-                disabled={state.future.length === 0 || editingLocked}
-                onClick={rehacer}
-              >
-                <Redo2Icon />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Rehacer ({hintRedo})</TooltipContent>
-          </Tooltip>
-
-          <Separator orientation="vertical" className="mx-0.5 h-5" />
-
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size={floatingChrome ? 'sm' : 'icon-sm'}
-                className={cn(
-                  runActive
-                    ? 'bg-red-500/15 text-red-700 hover:bg-red-500/25 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300'
-                    : 'bg-green-500/15 text-green-700 hover:bg-green-500/25 hover:text-green-800 dark:text-green-400 dark:hover:text-green-300'
-                )}
-                aria-pressed={runActive}
-                aria-label={runActive ? 'Detener simulación' : 'Simular'}
-                onClick={toggleSimulation}
-              >
-                {/* En clásico el chrome imita CADe: el control es sólo el icono y el
-                    rótulo lo da el tooltip + aria-label. En moderno lleva texto.
-                    Refleja LA CORRIDA, no la pestaña: con A simulando y B a la
-                    vista, este único control detiene a A. */}
-                {floatingChrome ? (
-                  <>
-                    {runActive ? <SquareIcon data-icon="inline-start" /> : <PlayIcon data-icon="inline-start" />}
-                    {runActive ? 'Detener' : 'Simular'}
-                  </>
-                ) : runActive ? (
-                  <SquareIcon />
-                ) : (
-                  <PlayIcon />
-                )}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>
-              {runActive
-                ? `Detener la simulación de «${runName}» (espacio)`
-                : 'Simular el documento seleccionado con la alimentación indicada (espacio)'}
-            </TooltipContent>
-          </Tooltip>
-
-          {/* S9: mute maestro de todo el sonido, pegado al botón Simular. */}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-pressed={settings.silenciado}
-                aria-label={settings.silenciado ? 'Activar sonido' : 'Silenciar'}
-                onClick={() => {
-                  // El clic es un gesto real: reactivar también desbloquea.
-                  unlockAudio();
-                  setSettings({ silenciado: !settings.silenciado });
-                }}
-              >
-                {settings.silenciado ? <VolumeXIcon /> : <Volume2Icon />}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>{settings.silenciado ? 'Activar sonido' : 'Silenciar'}</TooltipContent>
-          </Tooltip>
-
-          <label htmlFor="ui-theme" className="sr-only">Tema visual</label>
-          <select
-            id="ui-theme"
-            name="ui-theme"
-            value={styleMode}
-            onChange={(event) => setStyleMode(parseStyle(event.currentTarget.value))}
-            className="h-7 shrink-0 rounded-md border border-input bg-background px-1.5 text-xs text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            <option value="moderno">Moderno</option>
-            <option value="clasico">Clásico</option>
-            <option value="neon">Neon</option>
-            <option value="clara">Clara</option>
-          </select>
-
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={
-                  fixedMode === 'dark'
-                    ? 'Neon usa modo noche'
-                    : fixedMode === 'light'
-                      ? 'Clara usa modo día'
-                      : mode === 'dark'
-                        ? 'Cambiar a modo día'
-                        : 'Cambiar a modo noche'
-                }
-                aria-pressed={fixedMode === null && mode === 'light'}
-                disabled={fixedMode !== null}
-                onClick={() => setMode(mode === 'dark' ? 'light' : 'dark')}
-              >
-                {fixedMode === 'light' ? <SunIcon /> : fixedMode === 'dark' ? <MoonIcon /> : mode === 'dark' ? <SunIcon /> : <MoonIcon />}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>
-              {fixedMode === 'dark' ? 'Neon usa modo noche' : fixedMode === 'light' ? 'Clara usa modo día' : mode === 'dark' ? 'Modo día' : 'Modo noche'}
-            </TooltipContent>
-          </Tooltip>
-
-          <Separator orientation="vertical" className="mx-0.5 h-5" />
-
-          <Button size="sm" onClick={() => void saveDocument('save')}>
-            <SaveIcon data-icon="inline-start" />
-            Guardar
-          </Button>
+          <HeaderControls
+            documentMode={documentMode}
+            canUndo={state.past.length > 0}
+            canRedo={state.future.length > 0}
+            editingLocked={editingLocked}
+            deshacer={deshacer}
+            rehacer={rehacer}
+            hintUndo={hintUndo}
+            hintRedo={hintRedo}
+            floatingChrome={floatingChrome}
+            runActive={runActive}
+            runName={runName}
+            toggleSimulation={toggleSimulation}
+            settings={settings}
+            styleMode={styleMode}
+            setStyleMode={setStyleMode}
+            fixedMode={fixedMode}
+            mode={mode}
+            setMode={setMode}
+            onSave={() => void saveDocument('save')}
+          />
         </header>
 
         <div
