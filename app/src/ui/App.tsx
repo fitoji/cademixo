@@ -1,45 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { JSX } from 'react';
-import {
-  BookOpenIcon,
-  ClipboardPasteIcon,
-  CopyIcon,
-  DownloadIcon,
-  FolderOpenIcon,
-  FilePlusIcon,
-  FileTextIcon,
-  Grid3x3Icon,
-  LayoutTemplateIcon,
-  MagnetIcon,
-  Maximize2Icon,
-  MonitorIcon,
-  MoonIcon,
-  PaletteIcon,
-  PanelsTopLeftIcon,
-  PlayIcon,
-  SquareIcon,
-  FlipHorizontal2Icon,
-  FlipVertical2Icon,
-  Redo2Icon,
-  RotateCcwIcon,
-  RotateCwIcon,
-  SaveAllIcon,
-  SaveIcon,
-  SparklesIcon,
-  SunIcon,
-  SunMediumIcon,
-  Table2Icon,
-  Trash2Icon,
-  Undo2Icon,
-  UploadIcon,
-  Volume2Icon,
-  VolumeXIcon,
-} from 'lucide-react';
 import { toast } from 'sonner';
 import pkg from '../../package.json';
 import mascotUrl from '../mascot.webp';
 import {
-  createEditor,
   projectOf,
   select,
   deleteSelection,
@@ -66,7 +30,6 @@ import {
   takeCommittedNetwork,
   undo,
   redo,
-  markSaved,
   setTitleBlock,
   appendSheet,
   type DragOp,
@@ -75,7 +38,11 @@ import {
 import { addSheetBlockReason, addSheetCandidate, addSheetMessage, titleBlockOfSheet } from '../editor/add-sheet.ts';
 import { buildNetwork, validate } from '../editor/network.ts';
 import { DEFAULT_VISIBLE_ROWS, titleBlockLayout } from '../model/title-block-layout.ts';
-import { LAMP_COLORS, apparatusKey, boundsOf, roundTrips, type CadeRecordModel } from '../model/project.ts';
+import {
+  apparatusKey,
+  boundsOf,
+  type CadeRecordModel,
+} from '../model/project.ts';
 import type { OrientationAction } from '../model/orientation.ts';
 import {
   SIMULATION_TICK_MS,
@@ -84,7 +51,6 @@ import {
   isChangeover,
   isMomentary,
   isPushable,
-  specOf,
 } from '../model/component-spec.ts';
 import type { Point } from '../editor/pins.ts';
 import { Canvas } from './Canvas.tsx';
@@ -94,45 +60,25 @@ import { ComponentInsertionBar, type ComponentInsertionBarHandle } from './Compo
 import { WIRE_CORNER_RADIUS } from './wire-corner.ts';
 import { Palette } from './Palette.tsx';
 import { Inspector } from './Inspector.tsx';
-import { SAMPLES, loadSample, loadFile, downloadBytes, downloadCade } from './samples.ts';
 import {
-  hasFileSystemAccess,
-  normalizeSaveName,
-  pickOpenHandle,
-  pickSaveHandle,
-  pickSidecarHandle,
-  planSaveAction,
-  suggestedSaveName,
-  writeHandle,
-} from './files.ts';
-import { publishRevision } from './save-adapter.ts';
-import { browserRecoveryStore, projectIdFor, type RecoveryEntry } from './recovery-store.ts';
+  SAMPLES,
+  loadSample,
+  loadFile,
+} from './samples.ts';
+import { projectIdFor } from './recovery-store.ts';
 import {
-  beginSave,
   destinationOwnership,
   emptyRevisions,
-  forgetRevision,
-  isCurrentSave,
-  isLiveSource,
-  mayOverwrite,
   observeRevision,
-  resolveClose,
-  type CloseChoice,
-  type DestinationMatch,
   type DestinationOwnership,
   type DestinationProbe,
   type RevisionBook,
   type SaveContext,
-  type SaveOutcome,
-  type SaveResolution,
-  type SaveSnapshot,
-  type SaveWritten,
 } from './save-coordinator.ts';
 import { isApplePlatform, isTypingTarget, ownsSpaceKey, useShortcut, useShortcutHint } from './shortcuts.ts';
 import { getBindings, keyEventToKeys, subscribeBindings } from './shortcut-bindings.ts';
 import { SimulationEventPanel } from './SimulationEventPanel.tsx';
-import { CircuitControlsPanel, type CircuitButtonRow, type CircuitLampRow } from './CircuitControlsPanel.tsx';
-import { controlLampOn, detectCircuitControls } from './circuit-controls.ts';
+import { CircuitControlsPanel } from './CircuitControlsPanel.tsx';
 import { VirtualControlsPanel } from './VirtualControlsPanel.tsx';
 import {
   PIN_REJECTION_TEXT,
@@ -148,11 +94,8 @@ import {
 import {
   activeDocument,
   clampSheet,
-  closeDocument,
   documentById,
   emptyDocuments,
-  findWriterFor,
-  openDocument as openDocumentTab,
   selectDocument,
   setDocumentSheet,
   setDocumentViewport,
@@ -167,17 +110,11 @@ import {
 } from './open-documents.ts';
 import {
   beginLog,
-  emptyLog,
   endLog,
-  observeSample,
   type SimulationEventTarget,
 } from './simulation-events.ts';
 import { JUNCTION_TEMPLATE, WIRE_TEMPLATES } from '../symbols/templates.ts';
 import { templateForPlacement } from '../symbols/place.ts';
-import { blankDocument } from '../format/blank.ts';
-import { DEFAULT_FILE_NAME, cadFileName, isMixoFileName } from '../format/filename.ts';
-import { buildVerifiedDocumentBytes } from '../format/mixo-revision.ts';
-import { canAttemptOpen, inspectTextForOpen } from './mixo-open.ts';
 import {
   changeoverPositions,
   groupIdsWith,
@@ -188,9 +125,6 @@ import {
   type Engine,
   type ManagedExecutorFactory,
   type PhaseTag,
-  type ProtectionStates,
-  type SimulationFault,
-  type SimulationResult,
 } from '../engine/index.ts';
 import {
   acknowledgeStop,
@@ -201,7 +135,6 @@ import {
   beginRun,
   clearAccepted,
   clearRetainedFault,
-  closeOwner,
   dispatchKeyOf,
   DocumentSessions,
   emptySimulation,
@@ -232,17 +165,10 @@ import {
 import { faultFinding } from './fault-avisos.ts';
 import {
   checkComponentBinding,
-  downloadSidecar,
   drawingHash,
-  parseSidecar,
-  readBindingsForDocument,
-  serializeSidecar,
-  sidecarFileName,
   writeComponentBindings,
   type ComponentShortcuts,
 } from './component-shortcuts.ts';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import {
   Sheet,
   SheetClose,
@@ -252,33 +178,10 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import {
   Menubar,
-  MenubarLabel,
-  MenubarCheckboxItem,
-  MenubarContent,
-  MenubarGroup,
-  MenubarItem,
-  MenubarMenu,
-  MenubarRadioGroup,
-  MenubarRadioItem,
-  MenubarSeparator,
-  MenubarShortcut,
-  MenubarSub,
-  MenubarSubContent,
-  MenubarSubTrigger,
-  MenubarTrigger,
 } from '@/components/ui/menubar';
-import { Separator } from '@/components/ui/separator';
 import { Spinner } from '@/components/ui/spinner';
-import { Resizable, ResizableHandle, ResizablePanel, layoutStorage } from '@/components/ui/resizable';
+import { Resizable, ResizableHandle, ResizablePanel } from '@/components/ui/resizable';
 import { Toaster } from '@/components/ui/sonner';
 import { cableConflict } from './cable-toast.ts';
 import { AboutDialog } from './AboutDialog.tsx';
@@ -290,13 +193,14 @@ import { ShortcutsDialog } from './ShortcutsDialog.tsx';
 import { ConnectionsDialog } from './ConnectionsDialog.tsx';
 import { SaveAsDialog } from './SaveAsDialog.tsx';
 import { RecoveryDialog } from './RecoveryDialog.tsx';
-import { getScope, setScope, subscribeScope } from '../symbols/scope.ts';
-import { resolveSymbol } from '../symbols/library.ts';
+import {
+  getScope,
+  subscribeScope,
+} from '../symbols/scope.ts';
 import { getSettings, setSettings, setStyleDefaults, subscribeSettings, wireStroke } from './settings.ts';
 import {
   applyAppearance,
   gridForStyle,
-  parseStyle,
   persistMode,
   persistStyle,
   readMode,
@@ -308,152 +212,43 @@ import { armAudio, cue, unlockAudio, type SoundEvent } from './sound.ts';
 import { setMotorHum } from './motor-hum.ts';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
-
-/**
- * Layout de la paleta y el Inspector.
- *
- * La librería guarda bajo `ui-sdk-resizable:<autoSaveId>`; el adaptador le pone
- * delante el prefijo del proyecto (`simuelectro:`). El `autoSaveId` es uno solo
- * para las dos orientaciones: la librería guarda un layout por conjunto de
- * paneles, así que vertical (paleta, lienzo, inspector) y horizontal (lienzo,
- * inspector) recuerdan su propio ancho por separado.
- */
-const LAYOUT_AUTOSAVE_ID = 'paneles';
-const LAYOUT_STORAGE = layoutStorage();
-
-/**
- * Ancho del drawer de Propiedades: el mismo `w-[288px] max-w-[88vw]` de
- * `src/components/ui/sheet.tsx`, escrito una sola vez acá. Mientras el
- * Inspector está abierto, la franja del borde se retira exactamente ese ancho
- * para que sus botones no queden debajo del cajón.
- */
-const INSPECTOR_DRAWER_WIDTH = 'min(288px, 88vw)';
-
-/**
- * Prioridad al accionar un designador compartido por varias piezas: primero la
- * protección (el disyuntor real), después el pulsador y al final el conmutador.
- * El contacto auxiliar de una protección no se acciona por separado.
- */
-function activationRank(code: number): number {
-  if (isProtectionCode(code)) return 0;
-  if (isPushable(code)) return 1;
-  if (isChangeover(code)) return 2;
-  return 3;
-}
-
-/** Conjunto vacío de identidad estable: sin paso de simulación nadie cumple el retardo. */
-const NO_TIMER_READY: ReadonlySet<number> = new Set<number>();
-
-/**
- * Vacíos estables por documento: una pestaña sin corrida no crea un objeto nuevo
- * en cada render.
- */
-const NO_RECORDS: readonly number[] = [];
-const NO_PROTECTIONS: ProtectionStates = {};
-const NO_CHANGEOVERS: Record<string, number> = {};
-
-/** Registro y fijados vacíos estables: un documento sin corrida no crea uno por render. */
-const EMPTY_EVENT_LOG = emptyLog();
-const EMPTY_PINS: DocumentPins = { revision: null, items: [] };
-
-/**
- * Rótulo verificado de un registro del dibujo, para el registro de simulación.
- * Se resuelve contra los registros del documento dueño de la corrida, no contra
- * la hoja visible.
- */
-function eventTargetIn(records: readonly CadeRecordModel[], id: string): SimulationEventTarget | null {
-  const recordId = Number(id);
-  if (!Number.isInteger(recordId)) return null;
-  const rec = records.find((candidate) => candidate.id === recordId && candidate.kind === 'component');
-  if (!rec) return null;
-  return {
-    recordId: rec.id,
-    designator: rec.designator,
-    sheet: rec.sheet,
-    label: rec.designator === '' ? `Componente ${rec.id}` : rec.designator,
-  };
-}
-
-/**
- * Motores energizados de un paso aceptado, contados sobre los registros que se
- * simularon: los mismos que el lienzo dibuja girando.
- *
- * Es la cuenta del zumbido (S10) y se hace sobre el dueño de la corrida —sus
- * registros comprometidos y su paso aceptado—, no sobre la hoja visible: el
- * zumbido sigue a la corrida, no a la pestaña que se mira.
- */
-function energizedMotorsOf(
-  records: readonly CadeRecordModel[],
-  result: SimulationResult | null,
-): number {
-  if (result === null) return 0;
-  const loaded = new Set<number>();
-  for (const id of result.loads) loaded.add(Number(id.split(':')[0]));
-  let motores = 0;
-  for (const rec of records) {
-    if (rec.kind !== 'component') continue;
-    if (!result.energized.includes(apparatusKey(rec)) && !loaded.has(rec.id)) continue;
-    if (resolveSymbol(rec.code, rec.pins).group === 'motor') motores += 1;
-  }
-  return motores;
-}
-
-/**
- * Undo/redo devuelven el texto restaurado sin tocar `dirty`, así que una pestaña
- * guardada podía quedar limpia mostrando otro contenido. Si el texto cambió, la
- * marca vuelve.
- */
-function keepDirty(before: EditorState, after: EditorState): EditorState {
-  return after.text === before.text || after.dirty ? after : { ...after, dirty: true };
-}
-
-/**
- * Olvida la revisión de la marca de corte de un documento: la clave del mapa
- * desaparece. Sin corte retenido no había marca, así que no cambia nada visible.
- */
-function withoutFaultMark(
-  marks: Readonly<Record<DocumentId, string>>,
-  id: DocumentId,
-): Readonly<Record<DocumentId, string>> {
-  if (!(id in marks)) return marks;
-  const next = { ...marks };
-  delete next[id];
-  return next;
-}
-
-/** Copias de recuperación del navegador; no toca IndexedDB hasta que se usa. */
-const recoveryStore = browserRecoveryStore();
-
-/**
- * Compara dos entradas nativas antes de escribir. Dos nombres distintos son dos
- * archivos distintos —el nombre es el de la entrada—, así que eso se prueba sin
- * comparar handles. Con el mismo nombre sólo `isSameEntry` puede decidir; si el
- * navegador no puede, el destino queda sin prueba y no se sobrescribe.
- */
-async function sameEntry(owned: FileSystemFileHandle, candidate: FileSystemFileHandle): Promise<DestinationMatch> {
-  if (owned === candidate) return 'same';
-  if (owned.name !== candidate.name) return 'different';
-  if (typeof owned.isSameEntry !== 'function') return 'unknown';
-  try {
-    return (await owned.isSameEntry(candidate)) ? 'same' : 'different';
-  } catch {
-    return 'unknown';
-  }
-}
-
-/** Cierre pedido sobre UNA pestaña, todavía sin decidir. */
-interface CloseRequest {
-  readonly id: DocumentId;
-  readonly name: string;
-  /**
-   * `choose`: Guardar / Descartar / Cancelar. `unconfirmed`: el navegador sólo
-   * inició una descarga y hace falta un «sí» explícito antes de perder la copia
-   * en memoria.
-   */
-  readonly step: 'choose' | 'unconfirmed';
-  /** Revisión que se le mostró al usuario al pedir la confirmación. */
-  readonly revision: number;
-}
+import {
+  EMPTY_EVENT_LOG,
+  EMPTY_PINS,
+  INSPECTOR_DRAWER_WIDTH,
+  LAYOUT_AUTOSAVE_ID,
+  LAYOUT_STORAGE,
+  NO_CHANGEOVERS,
+  NO_PROTECTIONS,
+  NO_RECORDS,
+  NO_TIMER_READY,
+} from './app-constants.ts';
+import { useRunFrameFeedback, type RunFrame } from './use-run-frame-feedback.ts';
+import { useRecovery } from './use-recovery.ts';
+import { useSidecar } from './use-sidecar.ts';
+import { useWriteDocument } from './use-write-document.ts';
+import { useSaveDocument } from './use-save-document.ts';
+import { useCloseDocument } from './use-close-document.ts';
+import { useOpenDocument } from './use-open-document.ts';
+import { StatusBar } from './StatusBar.tsx';
+import { RunStatusBadges } from './RunStatusBadges.tsx';
+import { HeaderControls } from './HeaderControls.tsx';
+import { FileMenu } from './FileMenu.tsx';
+import { EditMenu } from './EditMenu.tsx';
+import { ViewMenu } from './ViewMenu.tsx';
+import { SimulationMenu } from './SimulationMenu.tsx';
+import { FaultDialog, type FaultDialogState } from './FaultDialog.tsx';
+import { CloseRequestDialog } from './CloseRequestDialog.tsx';
+import { useExportToCade } from './use-export-cade.ts';
+import { closedContactsOf, detectedControlsOf, liveRecordsOf, motorDirectionsOf } from './simulation-view.ts';
+import {
+  activationRank,
+  energizedMotorsOf,
+  keepDirty,
+  sameEntry,
+  withoutFaultMark,
+  type CloseRequest,
+} from './app-helpers.ts';
 
 export interface AppProps {
   /** Inyección del motor para pruebas: por defecto un `TypeScriptEngine` estable. */
@@ -566,7 +361,7 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
    */
   const editingLocked = running || startPending;
   /** Fallo detectado: el diálogo nombra al dueño si la corrida es de otra pestaña. */
-  const [faultDialog, setFaultDialog] = useState<{ fault: SimulationFault; source: string | null } | null>(
+  const [faultDialog, setFaultDialog] = useState<FaultDialogState | null>(
     null,
   );
   /**
@@ -678,9 +473,6 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
    */
   const [saveAsOpen, setSaveAsOpen] = useState(false);
   const [saveAsTarget, setSaveAsTarget] = useState<'cade' | 'mixo'>('cade');
-  /** Copias buenas conservadas en el navegador, independientes del archivo actual. */
-  const [recoveryOpen, setRecoveryOpen] = useState(false);
-  const [recoveryEntries, setRecoveryEntries] = useState<RecoveryEntry[]>([]);
   /** Primer clic de un cable: origen. El segundo clic lo cierra. */
   const [wireStart, setWireStart] = useState<{ x: number; y: number } | null>(null);
   // Drop de archivos: profundidad de `dragenter` para que el aviso no parpadee
@@ -827,16 +619,6 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
    */
   const [faultMarkRevision, setFaultMarkRevision] = useState<Readonly<Record<DocumentId, string>>>({});
   const startingRef = useRef(false);
-  /**
-   * Último frame que sonó (S5). La simulación se recalcula cada 100 ms aunque
-   * nada cambie, así que los cues de simulación salen de comparar contra este
-   * ref —bobinas que se energizan o se desenergizan, protecciones que
-   * disparan— y nunca de un re-render (S4).
-   */
-  const audioFrame = useRef<{ energized: ReadonlySet<string>; tripped: ReadonlySet<number> }>({
-    energized: new Set<string>(),
-    tripped: new Set<number>(),
-  });
   const fileInput = useRef<HTMLInputElement | null>(null);
   /**
    * Guardado: secuencia creciente y cola de escrituras. Una finalización vieja
@@ -877,6 +659,16 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
     if (sonido) cue(sonido);
     toast(message, { duration: 2200 });
   }, []);
+  const {
+    recoveryOpen,
+    recoveryEntries,
+    openRecovery,
+    showRecovery,
+    closeRecovery,
+    downloadRecovery,
+    deleteRecovery,
+  } = useRecovery(fileNameRef, flash);
+  const exportToCade = useExportToCade(state, fileName, flash);
 
   /** Dueño capturado al abrir el diálogo de nombre de «Guardar como…». */
   const saveAsOwner = useRef<DocumentId | null>(null);
@@ -981,56 +773,6 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
     [focusTab],
   );
 
-  /**
-   * Quita una pestaña ya decidida: cerrar el activo elige la de la derecha y, si
-   * no hay, la de la izquierda; cerrar una de fondo no cambia la activa. Cerrar
-   * la última deja una vista en blanco utilizable.
-   */
-  const closeTarget = useCallback(
-    (id: DocumentId): void => {
-      revisions.current = forgetRevision(revisions.current, id);
-      // Cerrar el dueño invalida su sesión y cancela lo que hubiera agendado.
-      sessions.close(id);
-      updateSimulation((state) => closeOwner(state, id));
-      setFaultMarkRevision((prev) => withoutFaultMark(prev, id));
-      // Cerrar una pestaña de fondo no toca la vista ni los transitorios de la
-      // activa: sólo se descartan cuando el cierre cambia lo que se muestra.
-      if (documentsRef.current.activeId === id) resetViewTransients();
-      setDocuments((docs) => {
-        const next = closeDocument(docs, id);
-        if (next.activeId !== null) return next;
-        return openDocumentTab(next, { state: createEditor(blankDocument()), name: DEFAULT_FILE_NAME }).state;
-      });
-    },
-    [resetViewTransients, sessions, updateSimulation],
-  );
-
-  /**
-   * Pide cerrar una pestaña. Un documento sucio no se descarta por su cuenta: se
-   * abre la decisión Guardar / Descartar / Cancelar sobre ESA pestaña. Un
-   * participante de la simulación no se cierra: primero se detiene.
-   */
-  const requestClose = useCallback(
-    (id: DocumentId): void => {
-      const target = documentById(documentsRef.current, id);
-      if (target === null) return;
-      const sim = simulationRef.current;
-      const isParticipant = sim.ownerId === id || (sim.mode === 'all' && sim.participants.includes(id));
-      if (isParticipant) {
-        flash('no se puede cerrar el documento en simulación: detené la simulación primero', 'rechazo');
-        return;
-      }
-      if (!target.state.dirty) {
-        closeTarget(id);
-        return;
-      }
-      const request: CloseRequest = { id, name: target.name, step: 'choose', revision: revisionFor(target) };
-      closeRequestRef.current = request;
-      setCloseRequest(request);
-    },
-    [closeTarget, revisionFor, flash],
-  );
-
   const onViewChange = useCallback((view: { x: number; y: number; k: number }): void => {
     const id = documentsRef.current.activeId;
     if (id === null) return;
@@ -1069,659 +811,59 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
     armAudio();
   }, []);
 
-  /**
-   * Anexa un documento ya validado y lo activa. Es el único camino de
-   * apertura: input, selector, drop, ejemplos y «Nuevo» pasan por acá. Abrir no
-   * reemplaza ni guarda: agrega una pestaña y deja las demás intactas.
-   */
-  const openText = useCallback(
-    (
-      text: string,
-      name: string,
-      handle: FileSystemFileHandle | null = null,
-      options: { bindings?: Record<string, string>; mode?: DocumentMode } = {},
-    ) => {
-      const mode = options.mode ?? 'cade';
-      const hash = drawingHash(text);
-      const bindings = options.bindings
-        ? writeComponentBindings(hash, options.bindings, { drawingHash: hash, sourceName: name }).bindings
-        : readBindingsForDocument(name, hash).bindings;
-      setDocuments(
-        (docs) =>
-          openDocumentTab(docs, {
-            state: createEditor(text),
-            name,
-            mode,
-            fileHandle: handle,
-            sidecarHandle: null,
-            bindings,
-            activeSheet: 0,
-            viewport: null,
-            rowVisibility: null,
-          }).state,
-      );
-      // Abrir no detiene nada: una corrida pertenece a su documento y sigue con
-      // él aunque la pestaña nueva pase a estar adelante.
-      resetViewTransients();
-    },
-    [resetViewTransients],
-  );
+  const { openLoaded, isValidOpenText, newProject, openDocument, openDropped } = useOpenDocument({
+    documentsRef,
+    fileInput,
+    setDocuments,
+    resetViewTransients,
+    focusTab,
+    showRecovery,
+    flash,
+  });
 
-  /**
-   * Abre un archivo cargado: si es un `.mixo`, extrae el dibujo y las keys; si
-   * es un `.cad`/`.cade`, sigue el camino compatible. Devuelve si abrió.
-   */
-  const openLoaded = useCallback(
-    (text: string, name: string, handle: FileSystemFileHandle | null = null): boolean => {
-      const inspection = inspectTextForOpen(text);
-      if (inspection.kind === 'rejected') {
-        if (inspection.reason === 'bad-keys' && inspection.drawing !== null) {
-          // El documento actual NO se toca y el archivo original NO se reescribe.
-          // La recuperación es una copia nueva con nombre de `.cad`.
-          const drawing = inspection.drawing;
-          toast('no se cargó: los atajos del proyecto no son válidos', {
-            duration: 8000,
-            action: {
-              label: 'Recuperar dibujo como copia',
-              onClick: () => {
-                downloadCade(drawing, cadFileName(name));
-                toast('dibujo recuperado como copia; el archivo original no se tocó');
-              },
-            },
-          });
-          void recoveryStore.list(projectIdFor(name)).then((entries) => {
-            if (entries.length > 0) {
-              toast(`hay ${entries.length} copia(s) recuperable(s) en este navegador`, {
-                action: {
-                  label: 'Ver copias',
-                  onClick: () => {
-                    setRecoveryEntries(entries);
-                    setRecoveryOpen(true);
-                  },
-                },
-              });
-            }
-          });
-        } else {
-          flash('no se cargó: el proyecto no contiene un esquema CADe_SIMU', 'error');
-        }
-        return false;
-      }
-      if (inspection.kind === 'mixo-valid') {
-        openText(inspection.bundle.drawing, name, handle, {
-          bindings: inspection.keys.bindings,
-          mode: 'mixo',
-        });
-        return true;
-      }
-      openText(text, name, handle);
-      return true;
-    },
-    [flash, openText],
-  );
+  const { writeSidecar, exportComponentShortcuts, importComponentShortcuts } = useSidecar({
+    state,
+    fileName,
+    componentShortcuts,
+    setComponentShortcuts,
+    flash,
+    ownershipOfDestination,
+  });
 
-  /**
-   * El contenido es abrible si es un `.cad` o un `.mixo` con dibujo CADe. Un
-   * sidecar roto llega hasta `openLoaded`, que ofrece recuperar el dibujo; un
-   * archivo que ni siquiera es CADe se corta antes de preguntar por guardar.
-   */
-  const isValidOpenText = useCallback((text: string): boolean => canAttemptOpen(text), []);
+  const writeDocument = useWriteDocument({ flash, ownershipOfDestination, writeSidecar });
 
-  /** «Nuevo»: un dibujo en blanco independiente, por el mismo camino validado. */
-  const newProject = useCallback(() => {
-    if (!openLoaded(blankDocument(), DEFAULT_FILE_NAME)) return;
-    flash('proyecto nuevo', 'proyecto nuevo');
-  }, [openLoaded, flash]);
+  const { saveDocumentFor, saveDocument, saveAsConfirmed } = useSaveDocument({
+    documentsRef,
+    saveSequence,
+    saveChain,
+    saveAsOwner,
+    saveAsRevision,
+    setSaveAsTarget,
+    setSaveAsOpen,
+    saveContextOf,
+    liveContext,
+    revisionFor,
+    writeDocument,
+    writeSidecar,
+    updateDoc,
+    flash,
+  });
 
-  /**
-   * Escribe el sidecar de atajos junto al destino. La primera vez pide el
-   * handle; después reescribe el mismo. Sin selectores, lo descarga.
-   *
-   * Devuelve el handle que el destino deja reutilizable, o `null` si no hay uno.
-   * Adoptarlo es tarea de la finalización, la única que sabe si esta escritura
-   * sigue siendo la vigente del documento capturado.
-   */
-  const writeSidecar = useCallback(
-    async (
-      ownerId: DocumentId,
-      text: string,
-      sidecar: FileSystemFileHandle | null,
-      cadName: string,
-      bindings: Readonly<Record<string, string>>,
-    ): Promise<FileSystemFileHandle | null> => {
-      const hasBindings = Object.keys(bindings).length > 0;
-      if (!hasBindings && sidecar === null) return null;
-      const hash = drawingHash(text);
-      const metadata: ComponentShortcuts = { version: 2, drawingHash: hash, sourceName: cadName, bindings };
-      writeComponentBindings(hash, bindings, { drawingHash: hash, sourceName: cadName });
-      if (!hasFileSystemAccess()) {
-        if (hasBindings) downloadSidecar(cadName, metadata);
-        return sidecar;
-      }
-      let handle = sidecar;
-      if (handle === null) {
-        try {
-          handle = await pickSidecarHandle(sidecarFileName(cadName));
-        } catch {
-          flash('el .cad se guardó sin los atajos: no se pudo abrir el selector del sidecar', 'error');
-          return null;
-        }
-        if (handle === null) {
-          flash('el .cad se guardó sin el archivo de atajos', 'error');
-          return null;
-        }
-      }
-      // Los atajos de otra pestaña no se pisan: el destino tiene que estar libre
-      // o ser el del propio documento, y sin prueba tampoco se escribe.
-      const ownership = await ownershipOfDestination(ownerId, handle);
-      if (!mayOverwrite(ownership)) {
-        flash(
-          ownership === 'other'
-            ? `el .cad se guardó sin los atajos: «${handle.name}» pertenece a otro documento abierto`
-            : `el .cad se guardó sin los atajos: no se pudo comprobar que «${handle.name}» no sea de otra pestaña`,
-          'error',
-        );
-        return sidecar;
-      }
-      try {
-        await writeHandle(handle, serializeSidecar(metadata));
-        return handle;
-      } catch {
-        flash('el .cad se guardó pero falló la escritura de los atajos', 'error');
-        return sidecar;
-      }
-    },
-    [flash, ownershipOfDestination],
-  );
-
-  const exportComponentShortcuts = useCallback((): void => {
-    const bindings = componentShortcuts.bindings;
-    if (Object.keys(bindings).length === 0) {
-      flash('no hay atajos para exportar');
-      return;
-    }
-    const hash = state ? drawingHash(state.text) : '';
-    downloadSidecar(fileName, { version: 2, drawingHash: hash, sourceName: fileName, bindings });
-  }, [componentShortcuts, state, fileName, flash]);
-
-  const importSidecarFile = useCallback(
-    async (file: File): Promise<void> => {
-      const parsed = parseSidecar(await file.text());
-      if (!parsed) {
-        flash('el archivo de atajos no es válido', 'error');
-        return;
-      }
-      const hash = state ? drawingHash(state.text) : '';
-      if (parsed.drawingHash && hash !== parsed.drawingHash) {
-        flash('los atajos son de otro dibujo; revisalos', 'error');
-      }
-      setComponentShortcuts(writeComponentBindings(hash, parsed.bindings, { drawingHash: hash, sourceName: fileName }));
-      flash(`${Object.keys(parsed.bindings).length} atajos importados`, 'abrir archivo');
-    },
-    [state, fileName, flash],
-  );
-
-  const importComponentShortcuts = useCallback((): void => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = '.json,application/json';
-    input.onchange = () => {
-      const file = input.files?.[0];
-      if (file) void importSidecarFile(file);
-    };
-    input.click();
-  }, [importSidecarFile]);
-
-  /**
-   * Escribe la revisión capturada en el destino capturado. Devuelve el desenlace
-   * y la identidad del sidecar que ese destino aporta; adoptar handle, nombre y
-   * marca de limpio es tarea de la finalización, que es la única que sabe si la
-   * captura sigue vigente.
-   *
-   * Antes de tocar el archivo se comprueba que el destino no pertenezca a otra
-   * pestaña abierta: pisar el archivo de otro documento perdería datos que el
-   * usuario no eligió perder. Se escriben los MISMOS bytes que se verificaron; no
-   * se vuelve a serializar después de la comprobación.
-   */
-  const writeDocument = useCallback(
-    async (
-      capture: SaveSnapshot,
-      destination: FileSystemFileHandle,
-      sidecar: FileSystemFileHandle | null,
-    ): Promise<SaveWritten> => {
-      const ownership = await ownershipOfDestination(capture.documentId, destination);
-      if (!mayOverwrite(ownership)) {
-        flash(
-          ownership === 'other'
-            ? `no se guardó: «${destination.name}» pertenece a otro documento abierto`
-            : `no se guardó: no se pudo comprobar que «${destination.name}» no pertenezca a otro documento abierto`,
-          'error',
-        );
-        return { outcome: 'failed', sidecarHandle: null };
-      }
-      // Los atajos son los capturados al empezar, aunque la pestaña visible haya
-      // cambiado o el editor haya seguido trabajando.
-      const native = isMixoFileName(destination.name);
-      const hash = drawingHash(capture.text);
-      const bindings = capture.bindings;
-      const payload = buildVerifiedDocumentBytes({
-        drawing: capture.text,
-        native,
-        ...(native
-          ? {
-              keys: serializeSidecar({ version: 2, drawingHash: hash, sourceName: destination.name, bindings }),
-              manifest: { format: 'cademixo' as const, version: 1 as const, sourceName: destination.name },
-            }
-          : {}),
-      });
-      if (payload === null) {
-        flash('no se guardó: la revisión no coincide con los bytes a escribir', 'error');
-        return { outcome: 'failed', sidecarHandle: null };
-      }
-      // El adaptador conserva primero la generación previa, escribe y espera
-      // el cierre, y confirma por relectura antes de rotar las copias.
-      const published = await publishRevision({ handle: destination, bytes: payload.bytes, store: recoveryStore });
-      if (!published.ok) {
-        const advice =
-          published.reason === 'preserve-failed'
-            ? ' no se tocó el archivo; probá Guardar como…'
-            : '';
-        flash(`no se guardó: ${published.detail}.${advice}`, 'error');
-        return { outcome: 'failed', sidecarHandle: null };
-      }
-      writeComponentBindings(hash, bindings, { drawingHash: hash, sourceName: destination.name });
-      // Todo vive adentro del `.mixo`: el sidecar hermano deja de tener sentido.
-      const written = native
-        ? null
-        : await writeSidecar(capture.documentId, capture.text, sidecar, destination.name, bindings);
-      return { outcome: 'confirmed', sidecarHandle: written };
-    },
-    [flash, ownershipOfDestination, writeSidecar],
-  );
-
-  /**
-   * «Guardar» y «Guardar como…» para UNA pestaña concreta.
-   *
-   * `'save'` puede reescribir el archivo abierto; `'save-as'` siempre pide
-   * destino (o descarga). La validación va primero: escribir sobre el archivo
-   * del usuario es irreversible, así que un documento que no re-parsea igual no
-   * se escribe por ningún camino.
-   *
-   * Todo lo que identifica el guardado se captura ANTES del primer selector o
-   * espera: dueño, revisión, texto, nombre, modo, handles y atajos inmutables. Un
-   * selector que responde tarde no escribe en otra pestaña ni en otra revisión, y
-   * una escritura en curso termina en su destino capturado pero sólo adopta
-   * handle y limpia la marca si su dueño sigue siendo el capturado.
-   */
-  const saveDocumentFor = useCallback(
-    async (
-      ownerId: DocumentId | null,
-      mode: 'save' | 'save-as',
-      targetArg?: 'cade' | 'mixo',
-    ): Promise<SaveResolution> => {
-      const owner = ownerId === null ? null : documentById(documentsRef.current, ownerId);
-      if (owner === null) return { outcome: 'failed', applied: false, unchanged: false };
-      const target = targetArg ?? owner.mode;
-      if (!roundTrips(owner.state.text)) {
-        flash('no se guardó: el documento no re-parsea igual', 'error');
-        return { outcome: 'failed', applied: false, unchanged: false };
-      }
-      const capture = beginSave(saveContextOf(owner), saveSequence.current + 1);
-      saveSequence.current = capture.sequence;
-      // «Guardar como…» NUNCA reescribe el archivo abierto, aunque haya handle:
-      // siempre pide destino (o abre el diálogo de nombre en el fallback).
-      const openHandle = mode === 'save' ? capture.handle : null;
-      const action = planSaveAction({
-        hasHandle: openHandle !== null,
-        browserSupportsPickers: hasFileSystemAccess(),
-      });
-
-      let destination = openHandle;
-      let sidecar = capture.sidecarHandle;
-      if (action === 'pick-location') {
-        // Se sugiere el `.cad` normalizado; el nombre que queda en pantalla es
-        // el del archivo que el usuario eligió.
-        try {
-          destination = await pickSaveHandle(suggestedSaveName(capture.fileName, target === 'mixo'), target === 'mixo');
-        } catch {
-          flash('no se guardó: no se pudo abrir el selector de destino', 'error');
-          return { outcome: 'failed', applied: false, unchanged: false };
-        }
-        if (destination === null) {
-          flash('no se guardó: no se eligió destino', 'error');
-          return { outcome: 'cancelled', applied: false, unchanged: false };
-        }
-        // El selector pudo tardar: si el documento cambió o se cerró mientras
-        // estaba abierto, el destino elegido ya no corresponde a esta revisión.
-        if (!isLiveSource(capture, liveContext(capture.documentId))) {
-          flash('no se guardó: el documento cambió mientras se elegía el destino', 'error');
-          return { outcome: 'cancelled', applied: false, unchanged: false };
-        }
-        // Otro archivo es otro sidecar: ese destino lo elige su propio guardado.
-        sidecar = null;
-      }
-
-      // Sin selectores, «Guardar como…» pregunta el nombre en un diálogo propio.
-      if (action === 'download' && mode === 'save-as') {
-        saveAsOwner.current = capture.documentId;
-        saveAsRevision.current = capture.revision;
-        setSaveAsTarget(target);
-        setSaveAsOpen(true);
-        return { outcome: 'cancelled', applied: false, unchanged: true };
-      }
-
-      const native = destination ? isMixoFileName(destination.name) : target === 'mixo';
-      const name = destination ? destination.name : suggestedSaveName(capture.fileName, native);
-
-      // Dos guardados seguidos se escriben en orden: una finalización anterior no
-      // puede sobrescribir la revisión posterior aunque termine más tarde.
-      const run = async (): Promise<SaveWritten> => {
-        if (destination !== null) return writeDocument(capture, destination, sidecar);
-        const hash = drawingHash(capture.text);
-        const bindings = capture.bindings;
-        const payload = buildVerifiedDocumentBytes({
-          drawing: capture.text,
-          native,
-          ...(native
-            ? {
-                keys: serializeSidecar({ version: 2, drawingHash: hash, sourceName: name, bindings }),
-                manifest: { format: 'cademixo' as const, version: 1 as const, sourceName: name },
-              }
-            : {}),
-        });
-        if (payload === null) {
-          flash('no se guardó: la revisión no coincide con los bytes a descargar', 'error');
-          return { outcome: 'failed', sidecarHandle: sidecar };
-        }
-        downloadBytes(payload.bytes, name);
-        if (native) {
-          // Todo vive adentro del `.mixo` descargado: el sidecar hermano deja de
-          // tener sentido para este documento.
-          updateDoc(capture.documentId, (doc) => (doc.sidecarHandle === null ? doc : { ...doc, sidecarHandle: null }));
-          writeComponentBindings(hash, bindings, { drawingHash: hash, sourceName: name });
-          return { outcome: 'download-started', sidecarHandle: null };
-        }
-        const written = await writeSidecar(capture.documentId, capture.text, sidecar, name, bindings);
-        writeComponentBindings(hash, bindings, { drawingHash: hash, sourceName: name });
-        return { outcome: 'download-started', sidecarHandle: written };
-      };
-      const chained = saveChain.current.then(run, run);
-      saveChain.current = chained.catch(() => {});
-      const written = await chained;
-
-      // La comparación final usa el estado del DUEÑO capturado, no el de la
-      // pestaña visible: una finalización vieja no limpia otro documento.
-      const live = liveContext(capture.documentId);
-      const unchanged = isLiveSource(capture, live);
-      const applied = isCurrentSave(capture, written.outcome, live, saveSequence.current);
-      if (applied) {
-        const adopted = destination;
-        if (adopted !== null) {
-          updateDoc(capture.documentId, (doc) => ({
-            ...doc,
-            fileHandle: adopted,
-            name: adopted.name,
-            mode: isMixoFileName(adopted.name) ? 'mixo' : 'cade',
-            sidecarHandle: written.sidecarHandle,
-            state: markSaved(doc.state),
-          }));
-          cue('guardar');
-        }
-      } else if (written.outcome === 'download-started') {
-        flash(`descarga iniciada: ${name}; el archivo aún no está confirmado`);
-      }
-      return { outcome: written.outcome, applied, unchanged };
-    },
-    [flash, saveContextOf, liveContext, writeDocument, writeSidecar, updateDoc],
-  );
-
-  /** «Guardar» y «Guardar como…» de la pestaña visible. */
-  const saveDocument = useCallback(
-    async (mode: 'save' | 'save-as', targetArg?: 'cade' | 'mixo'): Promise<SaveOutcome> =>
-      (await saveDocumentFor(documentsRef.current.activeId, mode, targetArg)).outcome,
-    [saveDocumentFor],
-  );
-
-  /**
-   * Decide el cierre pendiente de una pestaña sucia.
-   *
-   * `descartar` cierra sólo el objetivo nombrado. `guardar` cierra únicamente
-   * con un guardado confirmado de la revisión sin cambios; si el navegador sólo
-   * inició una descarga, se avisa que el archivo no está confirmado y se pide un
-   * «sí» aparte. Cancelar, un guardado fallido o cancelado, o ediciones
-   * posteriores a la captura dejan la pestaña abierta y sucia.
-   */
-  const resolveCloseRequest = useCallback(
-    async (choice: CloseChoice): Promise<void> => {
-      const request = closeRequestRef.current;
-      if (request === null) return;
-      const decide = (next: CloseRequest | null): void => {
-        closeRequestRef.current = next;
-        setCloseRequest(next);
-      };
-      if (choice === 'cancelar') {
-        decide(null);
-        return;
-      }
-      const live = documentById(documentsRef.current, request.id);
-      if (live === null) {
-        decide(null);
-        return;
-      }
-      if (choice === 'descartar') {
-        // La confirmación se dio sobre una revisión concreta: si el documento
-        // cambió mientras el aviso estaba abierto, lo nuevo no se pierde.
-        if (request.step === 'unconfirmed' && revisionFor(live) !== request.revision) {
-          flash(`no se cerró «${request.name}»: cambió mientras decidías`, 'rechazo');
-          decide(null);
-          return;
-        }
-        decide(null);
-        closeTarget(request.id);
-        return;
-      }
-      // «Guardar» guarda ESA pestaña, no la que esté visible. La decisión usa lo
-      // que el guardado afirma de sí mismo: el estado de React puede llegar un
-      // render después del await.
-      const resolution = await saveDocumentFor(request.id, 'save');
-      const decision = resolveClose('guardar', {
-        save: resolution.outcome,
-        unchanged: resolution.unchanged,
-        clean: resolution.applied,
-      });
-      if (decision.askUnconfirmedDownload) {
-        decide({ ...request, step: 'unconfirmed', revision: request.revision });
-        return;
-      }
-      decide(null);
-      if (decision.close) {
-        closeTarget(request.id);
-        return;
-      }
-      if (resolution.outcome === 'failed' || resolution.outcome === 'cancelled') return;
-      flash(`no se cerró «${request.name}»: el guardado no confirmó esta revisión`, 'rechazo');
-    },
-    [closeTarget, flash, revisionFor, saveDocumentFor],
-  );
-
-  /**
-   * Abrir: con selectores se conserva el handle para poder reescribir después
-   * ese mismo archivo. Sin soporte queda el input oculto de siempre.
-   *
-   * Abrir nunca reemplaza ni guarda: anexa una pestaña y deja las demás como
-   * estaban, incluida su marca de cambios. Por eso ya no hay pregunta previa por
-   * un documento sucio; la decisión vive en el cierre de esa pestaña.
-   *
-   * Cancelar es silencio; que el selector no se pueda abrir es otra cosa y se
-   * avisa, porque si no el usuario ve que no pasa nada y no sabe por qué.
-   */
-  const openDocument = useCallback(async (): Promise<void> => {
-    if (!hasFileSystemAccess()) {
-      fileInput.current?.click();
-      return;
-    }
-    let picked: Awaited<ReturnType<typeof pickOpenHandle>>;
-    try {
-      picked = await pickOpenHandle();
-    } catch {
-      flash('no se pudo abrir el selector de archivos', 'error');
-      return;
-    }
-    if (!picked) return;
-    // Dos selecciones de la MISMA entrada escribible no crean dos escritores:
-    // se enfoca la pestaña que ya la tiene. La igualdad la prueba el navegador.
-    const sameWriter = await findWriterFor(documentsRef.current, picked.handle);
-    if (sameWriter !== null) {
-      focusTab(sameWriter);
-      toast(`«${documentById(documentsRef.current, sameWriter)?.name ?? ''}» ya está abierto`);
-      return;
-    }
-    const { text, name } = await loadFile(picked.file);
-    if (!isValidOpenText(text)) {
-      flash('no se cargó: el archivo no parece un esquema CADe_SIMU', 'error');
-      return;
-    }
-    if (!openLoaded(text, name, picked.handle)) return;
-    cue('abrir archivo');
-  }, [openLoaded, isValidOpenText, flash, focusTab]);
-
-  /**
-   * Drop de un archivo CADe sobre la app (S1). La extensión no importa: se
-   * valida el contenido, así también entra un `.cad` renombrado.
-   *
-   * Abrir anexa: el documento que ya estaba abierto conserva sus cambios y su
-   * marca. Descartar trabajo es una decisión del cierre de esa pestaña, no un
-   * efecto colateral de abrir otro archivo.
-   */
-  const openDropped = useCallback(
-    async (file: File): Promise<void> => {
-      const { text, name } = await loadFile(file);
-      if (!isValidOpenText(text)) {
-        flash('no se cargó: el archivo no parece un esquema CADe_SIMU', 'error');
-        return;
-      }
-      if (!openLoaded(text, name)) return;
-      cue('abrir archivo');
-      toast(`abierto ${name}`);
-    },
-    [flash, openLoaded, isValidOpenText],
-  );
-
-  /**
-   * El nombre ya elegido en el diálogo: se descarga con ése y se adopta como
-   * nombre del documento.
-   *
-   * La validación se repite acá y no se delega en `saveDocument`: el diálogo
-   * puede haber quedado abierto mientras el documento cambiaba, y escribir sin
-   * validar es irreversible. Tampoco se vuelve a llamar a `saveDocument` con
-   * `'save-as'`, que reabriría el diálogo en un bucle. Limpio sólo si el texto
-   * en pantalla sigue siendo el que se descargó.
-   */
-  const saveAsConfirmed = useCallback(
-    (chosen: string): void => {
-      setSaveAsOpen(false);
-      // El diálogo pertenece a la pestaña que lo abrió, aunque el foco haya
-      // cambiado mientras estaba visible.
-      const ownerId = saveAsOwner.current;
-      if (ownerId === null) return;
-      const owner = documentById(documentsRef.current, ownerId);
-      if (owner === null) return;
-      // La descarga es de la revisión que se estaba guardando: si el documento
-      // cambió mientras el diálogo estaba abierto, no se descarga otra cosa.
-      const revision = saveAsRevision.current;
-      if (revision === null || revisionFor(owner) !== revision) {
-        flash('no se guardó: el documento cambió mientras se elegía el nombre', 'error');
-        return;
-      }
-      if (!roundTrips(owner.state.text)) {
-        flash('no se guardó: el documento no re-parsea igual', 'error');
-        return;
-      }
-      const name = normalizeSaveName(chosen);
-      if (name === null) return;
-      const text = owner.state.text;
-      const native = isMixoFileName(name);
-      const hash = drawingHash(text);
-      const bindings = owner.bindings;
-      const payload = buildVerifiedDocumentBytes({
-        drawing: text,
-        native,
-        ...(native
-          ? {
-              keys: serializeSidecar({ version: 2, drawingHash: hash, sourceName: name, bindings }),
-              manifest: { format: 'cademixo' as const, version: 1 as const, sourceName: name },
-            }
-          : {}),
-      });
-      if (payload === null) {
-        flash('no se guardó: la revisión no coincide con los bytes a descargar', 'error');
-        return;
-      }
-      // Invalida cualquier guardado en vuelo: esta descarga es otra revisión.
-      saveSequence.current += 1;
-      downloadBytes(payload.bytes, name);
-      if (native) {
-        updateDoc(ownerId, (doc) => (doc.sidecarHandle === null ? doc : { ...doc, sidecarHandle: null }));
-      } else {
-        void writeSidecar(ownerId, text, owner.sidecarHandle, name, bindings);
-      }
-      writeComponentBindings(hash, bindings, { drawingHash: hash, sourceName: name });
-      flash(`descarga iniciada: ${name}; el archivo aún no está confirmado`);
-    },
-    [flash, revisionFor, updateDoc, writeSidecar],
-  );
-
-  /** Abre el inventario de copias; nunca modifica el archivo del documento. */
-  const openRecovery = useCallback(async (): Promise<void> => {
-    setRecoveryEntries(await recoveryStore.list(projectIdFor(fileNameRef.current)));
-    setRecoveryOpen(true);
-  }, []);
-
-  const downloadRecovery = useCallback(
-    (entry: RecoveryEntry): void => {
-      // La copia conserva su extensión: si es un `.mixo`, sus bytes incluyen
-      // dibujo, atajos y manifiesto; renombrarla a `.cad` los perdería al
-      // volver a guardar.
-      const name = entry.name;
-      downloadBytes(entry.bytes, name);
-      flash(`descarga iniciada: ${name}; el archivo original no se reparó`);
-    },
-    [flash],
-  );
-
-  const deleteRecovery = useCallback(async (entry: RecoveryEntry): Promise<void> => {
-    await recoveryStore.delete({ projectId: entry.projectId, revisionId: entry.revisionId });
-    setRecoveryEntries(await recoveryStore.list(projectIdFor(fileNameRef.current)));
-  }, []);
-
-  /** Copia limpia para CADe, sin cambiar el archivo ni el modo actual. */
-  const exportToCade = useCallback(async (): Promise<void> => {
-    if (!state) return;
-    if (!roundTrips(state.text)) {
-      flash('no se exportó: el documento no re-parsea igual', 'error');
-      return;
-    }
-    const name = suggestedSaveName(fileName, false);
-    if (!hasFileSystemAccess()) {
-      downloadCade(state.text, name);
-      flash(`exportado ${name}`, 'guardar como');
-      return;
-    }
-    let picked: FileSystemFileHandle | null;
-    try {
-      picked = await pickSaveHandle(name, false);
-    } catch {
-      flash('no se exportó: no se pudo abrir el selector de destino', 'error');
-      return;
-    }
-    if (!picked) return;
-    try {
-      await writeHandle(picked, state.text);
-      flash(`exportado ${picked.name}`, 'guardar como');
-    } catch {
-      flash('no se exportó: no se pudo escribir el archivo', 'error');
-    }
-  }, [state, fileName, flash]);
+  const { requestClose, resolveCloseRequest } = useCloseDocument({
+    documentsRef,
+    simulationRef,
+    revisions,
+    closeRequestRef,
+    sessions,
+    updateSimulation,
+    setFaultMarkRevision,
+    setDocuments,
+    setCloseRequest,
+    resetViewTransients,
+    revisionFor,
+    saveDocumentFor,
+    flash,
+  });
 
   /**
    * Arranque con el primer ejemplo. StrictMode monta los efectos dos veces:
@@ -1963,7 +1105,7 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
    * Paso **ya aceptado** para audio/avisos. En modo single es el dueño; en
    * modo all es el documento visible (si participa y corre).
    */
-  const runFrame = useMemo(() => {
+  const runFrame = useMemo((): RunFrame | null => {
     const source = allMode ? shownRun : run;
     if (source === null || !source.running || source.accepted === null) return null;
     return {
@@ -1976,62 +1118,7 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
     };
   }, [allMode, run, shownRun]);
 
-  /**
-   * Estado retenido del paso anterior: se avanza en un efecto, no durante el
-   * render, para que un doble render (StrictMode) no lo adelante dos pasos.
-   * El solver igual lee el paso ANTERIOR: el efecto se aplica después del commit
-   * y React vacía los efectos pendientes antes del próximo render, así que la
-   * secuencia de conjuntos energizados es la misma que antes.
-   *
-   * El reinicio también vive acá (sin paso cuando se detiene): así el último
-   * efecto del último commit es siempre el que deja el valor, y un efecto
-   * pendiente del tick anterior no puede reponer el estado de una corrida vieja.
-   */
-  useEffect(() => {
-    const energized: ReadonlySet<string> = runFrame
-      ? new Set<string>(runFrame.state.energized)
-      : new Set<string>();
-    const tripped: ReadonlySet<number> = new Set<number>(runFrame?.tripped ?? NO_RECORDS);
-    const previous = audioFrame.current;
-    audioFrame.current = { energized, tripped };
-    // Detener la simulación no es un flanco: sin paso no hay nada que sonar.
-    if (!runFrame) return;
-    for (const part of energized) {
-      if (!previous.energized.has(part)) cue('bobina energizada');
-    }
-    for (const part of previous.energized) {
-      if (!energized.has(part)) cue('bobina desenergizada');
-    }
-    for (const id of tripped) {
-      if (!previous.tripped.has(id)) cue('protección disparada');
-    }
-  }, [runFrame]);
-
-  /**
-   * Registro de simulación: observa el paso **ya aceptado** y las protecciones
-   * disparadas, sin volver a llamar al solver ni leer el DOM. Sólo anota
-   * cambios de la muestra: un frame repetido no inventa flancos. Se escribe en
-   * el registro del DUEÑO, así el de A no aparece en B ni al revés.
-   */
-  useEffect(() => {
-    if (!runFrame) return;
-    const ownerId = runFrame.documentId;
-    const records = runFrame.records;
-    const now = performance.now();
-    updateDoc(ownerId, (doc) => {
-      const log = observeSample(
-        doc.eventLog,
-        {
-          energized: runFrame.state.energized,
-          tripped: runFrame.tripped.map(String),
-          fault: runFrame.fault ? { detail: 'Falla eléctrica detectada' } : null,
-        },
-        now,
-        (id) => eventTargetIn(records, id),
-      );
-      return log === doc.eventLog ? doc : { ...doc, eventLog: log };
-    });
-  }, [runFrame, updateDoc]);
+  useRunFrameFeedback(runFrame, updateDoc);
 
   /**
    * Un corte detectado es un flanco: CADe para la simulación y muestra el error.
@@ -2203,57 +1290,16 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
   }, [startPending, simulation, run, flash]);
 
   /** Registros cuyo aparato quedó energizado: bobina, lámpara o motor. */
-  const live = useMemo(() => {
-    const out = new Set<number>();
-    if (!simulation || !project) return out;
-    const loaded = new Set<number>();
-    for (const id of simulation.loads) loaded.add(Number(id.split(':')[0]));
-    for (const rec of project.records) {
-      if (rec.kind !== 'component') continue;
-      if (simulation.energized.includes(apparatusKey(rec)) || loaded.has(rec.id)) out.add(rec.id);
-    }
-    return out;
-  }, [simulation, project]);
+  const live = useMemo(() => liveRecordsOf(simulation, project), [simulation, project]);
 
-  /**
-   * Mandos detectados del dibujo comprometido: se recalculan al cambiar el
-   * documento o la hoja, sin lista guardada. Las lámparas leen el mismo conjunto
-   * de aparatos energizados que pinta el lienzo.
-   */
-  const detectedControls = useMemo(() => {
-    const empty: { buttons: CircuitButtonRow[]; lamps: CircuitLampRow[] } = { buttons: [], lamps: [] };
-    if (!project || !state) return empty;
-    const records = project.records;
-    const found = detectCircuitControls(records, activeSheet);
-    const pressed = new Set(pressedRecords);
-    return {
-      buttons: found.buttons.map((rec) => {
-        const estado = controlStateText(rec, { running, pressed, positions });
-        return {
-          id: rec.id,
-          label: pinnedLabel(records, rec),
-          state: estado,
-          on: controlLampOn(estado),
-          usable: running,
-        };
-      }),
-      lamps: found.lamps.map((rec) => ({
-        id: rec.id,
-        label: pinnedLabel(records, rec),
-        lit: live.has(rec.id),
-        color: rec.lampColor === null ? null : LAMP_COLORS[rec.lampColor],
-      })),
-    };
-  }, [project, state, activeSheet, pressedRecords, running, positions, live]);
+  /** Mandos detectados del dibujo comprometido (ver `detectedControlsOf`). */
+  const detectedControls = useMemo(
+    () => detectedControlsOf({ project, sheet: activeSheet, pressedRecords, running, positions, live }),
+    [project, activeSheet, pressedRecords, running, positions, live],
+  );
 
   /** Sentido de giro por motor, leído de la topología trifásica (no del contactor). */
-  const motorDirection = useMemo(
-    () =>
-      simulation
-        ? new Map<number, 1 | -1>(simulation.motorDirections.map((d) => [d.recordId, d.direction] as [number, 1 | -1]))
-        : new Map<number, 1 | -1>(),
-    [simulation],
-  );
+  const motorDirection = useMemo(() => motorDirectionsOf(simulation), [simulation]);
 
   /**
    * Motores energizados (S10): los mismos que el lienzo dibuja girando, pero
@@ -2295,59 +1341,11 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
     });
   }, [humMotors, humRunning, humBackground, settings.silenciado, settings.sonidoMotor]);
 
-  /**
-   * Contactos cerrados en este estado: la hoja se dibuja apoyada.
-   *
-   * El solver informa los dispositivos que conducen, pero un contacto auxiliar
-   * no está entre ellos: su estado lo manda el aparato del mismo designador.
-   * Por eso además se miran los contactos NA (7000/2001) de un aparato
-   * energizado y se abren los NC (7001) del mismo aparato.
-   *
-   * El conmutador (8018) es el caso aparte: de sus dos salidas sólo una
-   * conduce, y "apoyada" es la de la posición de reposo. El lienzo rota las dos
-   * cuchillas al revés, así que hay que decirle cuál está apoyada.
-   */
-  const closedContacts = useMemo(() => {
-    const out = new Set<number>();
-    if (!simulation || !project) return out;
-    const byId = new Map(project.records.map((r) => [r.id, r]));
-    // Conmutados de tres bornes: tienen dos tiros (0-1 en reposo, 0-2 al
-    // accionar) y el símbolo está dibujado en una de las dos poses, así que el
-    // registro cuenta con el tiro que le toca según su polaridad: para un
-    // aparato de reposo abierto (8003) la pose activa es el 0-2, y para uno de
-    // reposo cerrado (8015) es el 0-1. Sin esto el símbolo se dibujaría al
-    // revés en uno de los dos casos.
-    const twoThrow = new Set<number>();
-    for (const device of snapshot ? snapshot.devices : []) {
-      if (device.id.endsWith(':0-2')) twoThrow.add(Number(device.id.split(':')[0]));
-    }
-    for (const id of simulation.closed) {
-      const [head, pair] = id.split(':');
-      const recordId = Number(head);
-      const rec = byId.get(recordId);
-      if (rec && isChangeover(rec.code)) {
-        if ((positions[String(recordId)] ?? 0) === 0) out.add(recordId);
-        continue;
-      }
-      if (rec && twoThrow.has(recordId)) {
-        const wants = specOf(rec.code).rest === 'closed' ? '0-1' : '0-2';
-        if (pair !== wants) continue;
-      }
-      out.add(recordId);
-    }
-    for (const rec of project.records) {
-      if (rec.kind !== 'component') continue;
-      if (rec.code !== 7000 && rec.code !== 7001 && rec.code !== 2001) continue;
-      const live = simulation.energized.includes(apparatusKey(rec));
-      if (rec.code === 7001) {
-        if (!live) out.add(rec.id);
-        else out.delete(rec.id);
-      } else if (live) {
-        out.add(rec.id);
-      }
-    }
-    return out;
-  }, [simulation, project, positions, snapshot]);
+  /** Contactos cerrados en este estado (ver `closedContactsOf`). */
+  const closedContacts = useMemo(
+    () => closedContactsOf(simulation, project, positions, snapshot),
+    [simulation, project, positions, snapshot],
+  );
 
   /**
    * Tramos con tensión y sentido de la corriente: lazo completo desde la fase,
@@ -3160,320 +2158,67 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
           </Tooltip>
 
           <Menubar>
-            <MenubarMenu>
-              <MenubarTrigger>Archivo</MenubarTrigger>
-              <MenubarContent>
-                <MenubarGroup>
-                  <MenubarItem onSelect={newProject}>
-                    <FilePlusIcon />
-                    Nuevo
-                  </MenubarItem>
-                  <MenubarItem onSelect={() => void openDocument()}>
-                    <FolderOpenIcon />
-                    Abrir…
-                  </MenubarItem>
-                  <MenubarSub>
-                    <MenubarSubTrigger>
-                      <BookOpenIcon />
-                      Ejemplos
-                    </MenubarSubTrigger>
-                    <MenubarSubContent>
-                      <MenubarGroup>
-                        {SAMPLES.map((s) => (
-                          <MenubarItem
-                            key={s.name}
-                            onSelect={() => {
-                              void loadSample(s).then((text) => {
-                                if (openLoaded(text, s.name)) cue('abrir archivo');
-                              });
-                            }}
-                          >
-                            {s.label}
-                            {cadFileName(fileName) === cadFileName(s.name) && <MenubarShortcut>actual</MenubarShortcut>}
-                          </MenubarItem>
-                        ))}
-                      </MenubarGroup>
-                    </MenubarSubContent>
-                  </MenubarSub>
-                </MenubarGroup>
-                <MenubarSeparator />
-                <MenubarGroup>
-                  <MenubarItem onSelect={() => void saveDocument('save')}>
-                    <SaveIcon />
-                    Guardar
-                    <MenubarShortcut>{hintSave}</MenubarShortcut>
-                  </MenubarItem>
-                  <MenubarSub>
-                    <MenubarSubTrigger>
-                      <SaveAllIcon />
-                      Guardar como
-                      <MenubarShortcut>{hintSaveAs}</MenubarShortcut>
-                    </MenubarSubTrigger>
-                    <MenubarSubContent>
-                      <MenubarItem onSelect={() => void saveDocument('save-as', 'cade')}>
-                        Esquema CADe (.cad)
-                      </MenubarItem>
-                      <MenubarItem onSelect={() => void saveDocument('save-as', 'mixo')}>
-                        Proyecto cadeMixo (.mixo)
-                      </MenubarItem>
-                    </MenubarSubContent>
-                  </MenubarSub>
-                  <MenubarItem onSelect={() => void exportToCade()}>
-                    <DownloadIcon />
-                    Exportar para CADe…
-                  </MenubarItem>
-                  <MenubarItem onSelect={() => void openRecovery()}>
-                    <RotateCcwIcon />
-                    Recuperar versión…
-                  </MenubarItem>
-                </MenubarGroup>
-                <MenubarSeparator />
-                <MenubarGroup>
-                  <MenubarItem onSelect={importComponentShortcuts}>
-                    <UploadIcon />
-                    Importar atajos…
-                  </MenubarItem>
-                  <MenubarItem onSelect={exportComponentShortcuts}>
-                    <DownloadIcon />
-                    Exportar atajos
-                  </MenubarItem>
-                </MenubarGroup>
-                <MenubarSeparator />
-                <MenubarGroup>
-                  <MenubarItem disabled={!titleWritable} onSelect={() => setProjectSettingsOpen(true)}>
-                    <PaletteIcon />
-                    Configuración del proyecto…
-                  </MenubarItem>
-                </MenubarGroup>
-              </MenubarContent>
-            </MenubarMenu>
-
-            <MenubarMenu>
-              <MenubarTrigger>Editar</MenubarTrigger>
-              <MenubarContent>
-                <MenubarGroup>
-                  <MenubarItem disabled={editingLocked || state.past.length === 0} onSelect={deshacer}>
-                    <Undo2Icon />
-                    Deshacer
-                    <MenubarShortcut>{hintUndo}</MenubarShortcut>
-                  </MenubarItem>
-                  <MenubarItem disabled={editingLocked || state.future.length === 0} onSelect={rehacer}>
-                    <Redo2Icon />
-                    Rehacer
-                    <MenubarShortcut>{hintRedo}</MenubarShortcut>
-                  </MenubarItem>
-                </MenubarGroup>
-                <MenubarSeparator />
-                <MenubarGroup>
-                  <MenubarItem
-                    disabled={running || state.selection.length === 0}
-                    onSelect={() => {
-                      setState((s) => (s ? copySelection(s) : s));
-                      flash('copiado');
-                    }}
-                  >
-                    <CopyIcon />
-                    Copiar
-                    <MenubarShortcut>{hintCopy}</MenubarShortcut>
-                  </MenubarItem>
-                  <MenubarItem disabled={editingLocked} onSelect={() => setState((s) => (s ? paste(s) : s))}>
-                    <ClipboardPasteIcon />
-                    Pegar
-                    <MenubarShortcut>{hintPaste}</MenubarShortcut>
-                  </MenubarItem>
-                </MenubarGroup>
-                <MenubarSeparator />
-                <MenubarGroup>
-                  <MenubarItem disabled={editingLocked} onSelect={() => orientSelection('rotate-right')}>
-                    <RotateCwIcon />
-                    Girar a la derecha
-                    <MenubarShortcut>{hintRotateRight}</MenubarShortcut>
-                  </MenubarItem>
-                  <MenubarItem disabled={editingLocked} onSelect={() => orientSelection('rotate-left')}>
-                    <RotateCcwIcon />
-                    Girar a la izquierda
-                    <MenubarShortcut>{hintRotateLeft}</MenubarShortcut>
-                  </MenubarItem>
-                  <MenubarItem disabled={editingLocked} onSelect={() => orientSelection('mirror-v')}>
-                    <FlipVertical2Icon />
-                    Espejo vertical
-                  </MenubarItem>
-                  <MenubarItem disabled={editingLocked} onSelect={() => orientSelection('mirror-h')}>
-                    <FlipHorizontal2Icon />
-                    Espejo horizontal
-                  </MenubarItem>
-                  <MenubarItem variant="destructive" disabled={editingLocked || state.selection.length === 0} onSelect={() => setState(deleteSelection(state))}>
-                    <Trash2Icon />
-                    Borrar selección
-                    <MenubarShortcut>{hintDelete}</MenubarShortcut>
-                  </MenubarItem>
-                </MenubarGroup>
-                <MenubarSeparator />
-                <MenubarGroup>
-                  <MenubarItem disabled={editingLocked || !titleWritable} onSelect={() => setTitleBlockOpen(true)}>
-                    <FileTextIcon />
-                    Cajetín
-                  </MenubarItem>
-                </MenubarGroup>
-              </MenubarContent>
-            </MenubarMenu>
-
-            <MenubarMenu>
-              <MenubarTrigger>Ver</MenubarTrigger>
-              <MenubarContent>
-                <MenubarGroup>
-                  <MenubarCheckboxItem checked={showGrid} onCheckedChange={(checked) => setShowGrid(checked === true)}>
-                    <Grid3x3Icon />
-                    Grilla
-                  </MenubarCheckboxItem>
-                  <MenubarCheckboxItem checked={snap} onCheckedChange={(checked) => setSnap(checked === true)}>
-                    <MagnetIcon />
-                    Snap (paso de 3)
-                  </MenubarCheckboxItem>
-                  <MenubarItem onSelect={() => setFitToken((t) => t + 1)}>
-                    <Maximize2Icon />
-                    Encuadrar
-                    <MenubarShortcut>{hintFit}</MenubarShortcut>
-                  </MenubarItem>
-                  <MenubarItem onSelect={() => setSheetFitToken((t) => t + 1)}>
-                    <FileTextIcon />
-                    Encuadrar hoja
-                  </MenubarItem>
-                  <MenubarItem onSelect={openConnections}>
-                    <Table2Icon />
-                    Tabla de conexiones
-                  </MenubarItem>
-                  <MenubarSub>
-                    <MenubarSubTrigger>
-                      <PanelsTopLeftIcon />
-                      Paneles
-                    </MenubarSubTrigger>
-                    <MenubarSubContent>
-                      <MenubarCheckboxItem
-                        checked={settings.registroSimulacion}
-                        onCheckedChange={(checked) => setSettings({ registroSimulacion: checked === true })}
-                      >
-                        Registro de simulación
-                      </MenubarCheckboxItem>
-                      <MenubarCheckboxItem
-                        checked={settings.controlesFijados}
-                        onCheckedChange={(checked) => setSettings({ controlesFijados: checked === true })}
-                      >
-                        Controles fijados
-                      </MenubarCheckboxItem>
-                      <MenubarCheckboxItem
-                        checked={settings.controlesDetectados}
-                        onCheckedChange={(checked) => setSettings({ controlesDetectados: checked === true })}
-                      >
-                        Mandos del circuito
-                      </MenubarCheckboxItem>
-                      {/* La sección vive dentro del Inspector: marcarla lo abre
-                          en su vista de siempre. Cerrar el Inspector no la
-                          apaga, y ocultarla no cierra el Inspector. */}
-                      <MenubarCheckboxItem
-                        checked={settings.conexionesInspector}
-                        onCheckedChange={(checked) => {
-                          const visible = checked === true;
-                          setSettings({ conexionesInspector: visible });
-                          if (!visible) return;
-                          setSheetView('propiedades');
-                          setPropertiesOpen(true);
-                        }}
-                      >
-                        Conexiones en el Inspector
-                      </MenubarCheckboxItem>
-                    </MenubarSubContent>
-                  </MenubarSub>
-                </MenubarGroup>
-                <MenubarSeparator />
-                <MenubarGroup>
-                  <MenubarItem onSelect={openShortcuts}>
-                    <BookOpenIcon />
-                    Atajos
-                  </MenubarItem>
-                  <MenubarItem onSelect={() => setSettingsOpen(true)}>
-                    <PaletteIcon />
-                    Configuración…
-                  </MenubarItem>
-                </MenubarGroup>
-                <MenubarSeparator />
-                <MenubarLabel>Estilos</MenubarLabel>
-                <MenubarRadioGroup
-                  value={styleMode}
-                  onValueChange={(value) => setStyleMode(value as StyleMode)}
-                >
-                  <MenubarRadioItem value="moderno">
-                    <LayoutTemplateIcon />
-                    Moderno
-                  </MenubarRadioItem>
-                  <MenubarRadioItem value="clasico">
-                    <MonitorIcon />
-                    Clásico
-                  </MenubarRadioItem>
-                  <MenubarRadioItem value="neon">
-                    <SparklesIcon />
-                    Neon
-                  </MenubarRadioItem>
-                  <MenubarRadioItem value="clara">
-                    <SunMediumIcon />
-                    Clara
-                  </MenubarRadioItem>
-                </MenubarRadioGroup>
-                <MenubarSeparator />
-                <MenubarLabel>Modo de color</MenubarLabel>
-                <MenubarRadioGroup
-                  value={fixedMode ?? mode}
-                  onValueChange={(value) => setMode(value as Mode)}
-                >
-                  <MenubarRadioItem value="light" disabled={fixedMode !== null}>
-                    <SunIcon />
-                    Modo día
-                  </MenubarRadioItem>
-                  <MenubarRadioItem value="dark" disabled={fixedMode !== null}>
-                    <MoonIcon />
-                    Modo noche
-                  </MenubarRadioItem>
-                </MenubarRadioGroup>
-                <MenubarSeparator />
-                <MenubarCheckboxItem
-                  checked={scope === 'cadesimu'}
-                  onCheckedChange={(checked) => setScope(checked === true ? 'cadesimu' : 'all')}
-                >
-                  Solo componentes CADe_SIMU
-                </MenubarCheckboxItem>
-              </MenubarContent>
-            </MenubarMenu>
-
-            <MenubarMenu>
-              <MenubarTrigger>Simulación</MenubarTrigger>
-              <MenubarContent>
-                <MenubarGroup>
-                  <MenubarItem
-                    onSelect={toggleSimulation}
-                    className={cn(
-                      runActive
-                        ? 'text-red-600 focus:text-red-700 dark:text-red-400 dark:focus:text-red-300'
-                        : 'text-green-600 focus:text-green-700 dark:text-green-400 dark:focus:text-green-300'
-                    )}
-                  >
-                    {runActive ? <SquareIcon /> : <PlayIcon />}
-                    {runActive ? 'Detener simulación' : 'Simular documento'}
-                    <span className="ml-auto pl-4 font-mono text-[11px] text-muted-foreground">espacio</span>
-                  </MenubarItem>
-                  {!runActive && documents.ids.length > 1 && (
-                    <MenubarItem
-                      onSelect={() => {
-                        unlockAudio();
-                        void startAllSimulation();
-                      }}
-                    >
-                      <PlayIcon />
-                      Simular todos los documentos
-                    </MenubarItem>
-                  )}
-                </MenubarGroup>
-              </MenubarContent>
-            </MenubarMenu>
+            <FileMenu
+              fileName={fileName}
+              titleWritable={titleWritable}
+              hintSave={hintSave}
+              hintSaveAs={hintSaveAs}
+              newProject={newProject}
+              openDocument={openDocument}
+              openLoaded={openLoaded}
+              saveDocument={saveDocument}
+              exportToCade={exportToCade}
+              openRecovery={openRecovery}
+              importComponentShortcuts={importComponentShortcuts}
+              exportComponentShortcuts={exportComponentShortcuts}
+              setProjectSettingsOpen={setProjectSettingsOpen}
+            />
+            <EditMenu
+              state={state}
+              setState={setState}
+              editingLocked={editingLocked}
+              running={running}
+              titleWritable={titleWritable}
+              deshacer={deshacer}
+              rehacer={rehacer}
+              orientSelection={orientSelection}
+              flash={flash}
+              setTitleBlockOpen={setTitleBlockOpen}
+              hintUndo={hintUndo}
+              hintRedo={hintRedo}
+              hintCopy={hintCopy}
+              hintPaste={hintPaste}
+              hintRotateRight={hintRotateRight}
+              hintRotateLeft={hintRotateLeft}
+              hintDelete={hintDelete}
+            />
+            <ViewMenu
+              showGrid={showGrid}
+              setShowGrid={setShowGrid}
+              snap={snap}
+              setSnap={setSnap}
+              setFitToken={setFitToken}
+              setSheetFitToken={setSheetFitToken}
+              hintFit={hintFit}
+              openConnections={openConnections}
+              openShortcuts={openShortcuts}
+              settings={settings}
+              setSheetView={setSheetView}
+              setPropertiesOpen={setPropertiesOpen}
+              setSettingsOpen={setSettingsOpen}
+              styleMode={styleMode}
+              setStyleMode={setStyleMode}
+              fixedMode={fixedMode}
+              mode={mode}
+              setMode={setMode}
+              scope={scope}
+            />
+            <SimulationMenu
+              runActive={runActive}
+              documentCount={documents.ids.length}
+              toggleSimulation={toggleSimulation}
+              startAllSimulation={startAllSimulation}
+            />
           </Menubar>
 
           <input
@@ -3503,191 +2248,42 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
             onClose={requestClose}
           />
 
-          {/* Marca de la corrida: dice A QUÉ documento pertenece, porque la
-              pestaña que simula puede no ser la que se está mirando. Las
-              palabras acompañan al punto: nunca se informa sólo con color. */}
-          {runActive && (
-            <span
-              role="status"
-              data-run-document={runOwnerId ?? undefined}
-              data-run-mode={allMode ? 'all' : 'single'}
-              aria-label={`Simulación en curso en «${runName}»`}
-              title={`Simulación en curso en «${runName}»`}
-              className="flex h-[18px] max-w-[190px] shrink-0 items-center gap-1 rounded-[min(var(--radius-sm),4px)] border border-border bg-muted/70 px-1.5 font-mono text-[10.5px] whitespace-nowrap text-muted-foreground"
-            >
-              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-wire" />
-              <span className="shrink-0">{(allMode ? participantIdsOf(simulationState).some((id) => runOf(simulationState, id)?.running) : run?.running) ? 'simulando' : 'iniciando'}</span>
-              <span className="truncate text-foreground">{runName}</span>
-            </span>
-          )}
+          <RunStatusBadges
+            runActive={runActive}
+            runOwnerId={runOwnerId}
+            allMode={allMode}
+            runName={runName}
+            runStarted={
+              allMode
+                ? participantIdsOf(simulationState).some((id) => runOf(simulationState, id)?.running)
+                : (run?.running ?? false)
+            }
+            stoppedBy={simulationState.stoppedBy}
+            stoppedByName={stoppedByName}
+            onAcknowledgeStop={() => updateSimulation(acknowledgeStop)}
+          />
 
-          {/* Parada etiquetada (S2): el conjunto se detuvo por la falla de un
-              documento concreto. El aviso se descarta; el corte retenido del
-              documento queda, porque son cosas distintas. */}
-          {simulationState.stoppedBy !== null && (
-            <span
-              role="status"
-              data-run-stopped-by={simulationState.stoppedBy}
-              aria-label={`La falla de «${stoppedByName}» detuvo el conjunto`}
-              title={`La falla de «${stoppedByName}» detuvo el conjunto`}
-              className="flex h-[18px] max-w-[240px] shrink-0 items-center gap-1 rounded-[min(var(--radius-sm),4px)] border border-border bg-muted/70 px-1.5 font-mono text-[10.5px] whitespace-nowrap text-muted-foreground"
-            >
-              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-destructive" />
-              <span className="truncate text-foreground">{stoppedByName}</span>
-              <span className="shrink-0">detuvo el conjunto</span>
-              <button
-                type="button"
-                aria-label="Descartar el aviso de la falla"
-                className="shrink-0 rounded-[2px] px-0.5 hover:text-foreground"
-                onClick={() => updateSimulation(acknowledgeStop)}
-              >
-                ×
-              </button>
-            </span>
-          )}
-
-          {documentMode === 'mixo' && (
-            <Badge variant="secondary" className="h-4 shrink-0 px-1.5 text-[10px]">
-              cadeMixo
-            </Badge>
-          )}
-
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Deshacer"
-                disabled={state.past.length === 0 || editingLocked}
-                onClick={deshacer}
-              >
-                <Undo2Icon />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Deshacer ({hintUndo})</TooltipContent>
-          </Tooltip>
-
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Rehacer"
-                disabled={state.future.length === 0 || editingLocked}
-                onClick={rehacer}
-              >
-                <Redo2Icon />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Rehacer ({hintRedo})</TooltipContent>
-          </Tooltip>
-
-          <Separator orientation="vertical" className="mx-0.5 h-5" />
-
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size={floatingChrome ? 'sm' : 'icon-sm'}
-                className={cn(
-                  runActive
-                    ? 'bg-red-500/15 text-red-700 hover:bg-red-500/25 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300'
-                    : 'bg-green-500/15 text-green-700 hover:bg-green-500/25 hover:text-green-800 dark:text-green-400 dark:hover:text-green-300'
-                )}
-                aria-pressed={runActive}
-                aria-label={runActive ? 'Detener simulación' : 'Simular'}
-                onClick={toggleSimulation}
-              >
-                {/* En clásico el chrome imita CADe: el control es sólo el icono y el
-                    rótulo lo da el tooltip + aria-label. En moderno lleva texto.
-                    Refleja LA CORRIDA, no la pestaña: con A simulando y B a la
-                    vista, este único control detiene a A. */}
-                {floatingChrome ? (
-                  <>
-                    {runActive ? <SquareIcon data-icon="inline-start" /> : <PlayIcon data-icon="inline-start" />}
-                    {runActive ? 'Detener' : 'Simular'}
-                  </>
-                ) : runActive ? (
-                  <SquareIcon />
-                ) : (
-                  <PlayIcon />
-                )}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>
-              {runActive
-                ? `Detener la simulación de «${runName}» (espacio)`
-                : 'Simular el documento seleccionado con la alimentación indicada (espacio)'}
-            </TooltipContent>
-          </Tooltip>
-
-          {/* S9: mute maestro de todo el sonido, pegado al botón Simular. */}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-pressed={settings.silenciado}
-                aria-label={settings.silenciado ? 'Activar sonido' : 'Silenciar'}
-                onClick={() => {
-                  // El clic es un gesto real: reactivar también desbloquea.
-                  unlockAudio();
-                  setSettings({ silenciado: !settings.silenciado });
-                }}
-              >
-                {settings.silenciado ? <VolumeXIcon /> : <Volume2Icon />}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>{settings.silenciado ? 'Activar sonido' : 'Silenciar'}</TooltipContent>
-          </Tooltip>
-
-          <label htmlFor="ui-theme" className="sr-only">Tema visual</label>
-          <select
-            id="ui-theme"
-            name="ui-theme"
-            value={styleMode}
-            onChange={(event) => setStyleMode(parseStyle(event.currentTarget.value))}
-            className="h-7 shrink-0 rounded-md border border-input bg-background px-1.5 text-xs text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            <option value="moderno">Moderno</option>
-            <option value="clasico">Clásico</option>
-            <option value="neon">Neon</option>
-            <option value="clara">Clara</option>
-          </select>
-
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={
-                  fixedMode === 'dark'
-                    ? 'Neon usa modo noche'
-                    : fixedMode === 'light'
-                      ? 'Clara usa modo día'
-                      : mode === 'dark'
-                        ? 'Cambiar a modo día'
-                        : 'Cambiar a modo noche'
-                }
-                aria-pressed={fixedMode === null && mode === 'light'}
-                disabled={fixedMode !== null}
-                onClick={() => setMode(mode === 'dark' ? 'light' : 'dark')}
-              >
-                {fixedMode === 'light' ? <SunIcon /> : fixedMode === 'dark' ? <MoonIcon /> : mode === 'dark' ? <SunIcon /> : <MoonIcon />}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>
-              {fixedMode === 'dark' ? 'Neon usa modo noche' : fixedMode === 'light' ? 'Clara usa modo día' : mode === 'dark' ? 'Modo día' : 'Modo noche'}
-            </TooltipContent>
-          </Tooltip>
-
-          <Separator orientation="vertical" className="mx-0.5 h-5" />
-
-          <Button size="sm" onClick={() => void saveDocument('save')}>
-            <SaveIcon data-icon="inline-start" />
-            Guardar
-          </Button>
+          <HeaderControls
+            documentMode={documentMode}
+            canUndo={state.past.length > 0}
+            canRedo={state.future.length > 0}
+            editingLocked={editingLocked}
+            deshacer={deshacer}
+            rehacer={rehacer}
+            hintUndo={hintUndo}
+            hintRedo={hintRedo}
+            floatingChrome={floatingChrome}
+            runActive={runActive}
+            runName={runName}
+            toggleSimulation={toggleSimulation}
+            settings={settings}
+            styleMode={styleMode}
+            setStyleMode={setStyleMode}
+            fixedMode={fixedMode}
+            mode={mode}
+            setMode={setMode}
+            onSave={() => void saveDocument('save')}
+          />
         </header>
 
         <div
@@ -3827,46 +2423,24 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
           )}
         </div>
 
-        <footer className="relative z-10 flex h-[26px] shrink-0 items-center gap-3.5 border-t border-border bg-card px-3 font-mono text-[11px] tabular-nums text-muted-foreground shadow-chrome-up">
-          <span
-            className={cn('size-1.5 shrink-0 rounded-full', state.dirty ? 'bg-warn' : 'bg-wire')}
-            aria-hidden="true"
-          />
-          <span>{fileName}</span>
-          <span>{project.records.length} registros</span>
-          <span>{componentCount} componentes</span>
-          <span>{wireCount} cables</span>
-          <span>
-            {project.sheets.length} hoja{project.sheets.length === 1 ? '' : 's'}
-          </span>
-          <span className="flex-1" />
-          {snapshot ? (
-            <span>alimentación detectada</span>
-          ) : (
-            <span>sin alimentación en el dibujo</span>
-          )}
-          {simulation && (
-            <Badge variant={simulation.stable ? 'secondary' : 'destructive'} className="h-4 px-1.5 text-[10px]">
-              {simulation.stable ? 'simulación estable' : 'oscila'} · {simulation.energized.length}
-            </Badge>
-          )}
-          {allFindings.length > 0 && (
-            <Button
-              variant="destructive"
-              size="xs"
-              className="h-4 px-1.5 text-[10px]"
-              onClick={() => {
-                setSheetView('avisos');
-                setPropertiesOpen(true);
-              }}
-            >
-              {allFindings.length} aviso{allFindings.length === 1 ? '' : 's'}
-            </Button>
-          )}
-          {state.selection.length > 0 && <span>{state.selection.length} seleccionados</span>}
-          <span>{Math.round(zoom * 100)}%</span>
-          {placing !== null && <span>colocando código {placing} · esc para salir</span>}
-        </footer>
+        <StatusBar
+          fileName={fileName}
+          dirty={state.dirty}
+          recordCount={project.records.length}
+          componentCount={componentCount}
+          wireCount={wireCount}
+          sheetCount={project.sheets.length}
+          powered={snapshot !== null}
+          simulation={simulation}
+          findingCount={allFindings.length}
+          onShowFindings={() => {
+            setSheetView('avisos');
+            setPropertiesOpen(true);
+          }}
+          selectionCount={state.selection.length}
+          zoom={zoom}
+          placing={placing}
+        />
       </div>
 
       <Sheet open={propertiesOpen} onOpenChange={setPropertiesOpen} side="right">
@@ -3922,41 +2496,7 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
         </SheetContent>
       </Sheet>
 
-      {faultDialog !== null && (
-        <div className="fault-flash pointer-events-none fixed inset-0 z-40" aria-hidden="true" />
-      )}
-
-      <Dialog open={faultDialog !== null} onOpenChange={(open) => !open && setFaultDialog(null)}>
-        <DialogContent aria-describedby="fault-description">
-          <DialogHeader>
-            <DialogTitle>Error</DialogTitle>
-            <DialogDescription id="fault-description">
-              {faultDialog?.fault.kind === 'earth'
-                ? 'Se ha producido una derivación a tierra'
-                : 'Se ha producido un cortocircuito'}
-            </DialogDescription>
-          </DialogHeader>
-          {/* La corrida puede ser de otra pestaña: el corte se atribuye a su
-              dueño en vez de aparentar que es del documento visible. */}
-          {faultDialog?.source !== null && faultDialog !== null && (
-            <p className="text-xs text-foreground">
-              en «{faultDialog.source}», que sigue abierto en otra pestaña
-            </p>
-          )}
-          {faultDialog?.fault.shortNode ? (
-            <p className="text-xs text-muted-foreground">
-              Cruce de conductores en la hoja {faultDialog.fault.shortNode.sheet + 1}
-            </p>
-          ) : faultDialog && faultDialog.fault.recordIds.length > 0 ? (
-            <p className="text-xs text-muted-foreground">
-              Registros implicados: {faultDialog.fault.recordIds.join(', ')}
-            </p>
-          ) : null}
-          <DialogFooter>
-            <Button onClick={() => setFaultDialog(null)}>Aceptar</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <FaultDialog faultDialog={faultDialog} onClose={() => setFaultDialog(null)} />
 
       <TitleBlockDialog
         open={titleBlockOpen}
@@ -4011,54 +2551,14 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
         records={records}
       />
 
-      {/* Cierre de una pestaña con cambios: Guardar / Descartar / Cancelar. */}
-      <Dialog
-        open={closeRequest !== null}
-        onOpenChange={(next) => {
-          if (next) return;
+      <CloseRequestDialog
+        closeRequest={closeRequest}
+        onDismiss={() => {
           closeRequestRef.current = null;
           setCloseRequest(null);
         }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              {closeRequest?.step === 'unconfirmed'
-                ? 'La descarga no está confirmada'
-                : 'Cerrar con cambios sin guardar'}
-            </DialogTitle>
-            <DialogDescription>
-              {closeRequest?.step === 'unconfirmed'
-                ? `El navegador inició la descarga de «${closeRequest.name}», pero no confirma que el archivo se haya escrito. Si descartás el documento, la copia en memoria se pierde y sólo queda esa descarga.`
-                : `«${closeRequest?.name ?? ''}» tiene cambios sin guardar. Guardá una copia antes de cerrarlo o descartá esos cambios.`}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            {closeRequest?.step === 'unconfirmed' ? (
-              <>
-                <Button size="sm" variant="secondary" onClick={() => void resolveCloseRequest('cancelar')}>
-                  Volver al documento
-                </Button>
-                <Button size="sm" onClick={() => void resolveCloseRequest('descartar')}>
-                  Descartar de todos modos
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button size="sm" variant="secondary" onClick={() => void resolveCloseRequest('cancelar')}>
-                  Cancelar
-                </Button>
-                <Button size="sm" variant="secondary" onClick={() => void resolveCloseRequest('descartar')}>
-                  Descartar
-                </Button>
-                <Button size="sm" onClick={() => void resolveCloseRequest('guardar')}>
-                  Guardar
-                </Button>
-              </>
-            )}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        onResolve={(choice) => void resolveCloseRequest(choice)}
+      />
 
       <SaveAsDialog
         open={saveAsOpen}
@@ -4072,7 +2572,7 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
         open={recoveryOpen}
         projectId={projectIdFor(fileNameRef.current)}
         entries={recoveryEntries}
-        onCancel={() => setRecoveryOpen(false)}
+        onCancel={closeRecovery}
         onDownload={downloadRecovery}
         onDelete={(entry) => void deleteRecovery(entry)}
       />
