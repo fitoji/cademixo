@@ -38,7 +38,11 @@ import {
 import { addSheetBlockReason, addSheetCandidate, addSheetMessage, titleBlockOfSheet } from '../editor/add-sheet.ts';
 import { buildNetwork, validate } from '../editor/network.ts';
 import { DEFAULT_VISIBLE_ROWS, titleBlockLayout } from '../model/title-block-layout.ts';
-import { apparatusKey, boundsOf, roundTrips, type CadeRecordModel } from '../model/project.ts';
+import {
+  apparatusKey,
+  boundsOf,
+  type CadeRecordModel,
+} from '../model/project.ts';
 import type { OrientationAction } from '../model/orientation.ts';
 import {
   SIMULATION_TICK_MS,
@@ -60,11 +64,7 @@ import {
   SAMPLES,
   loadSample,
   loadFile,
-  downloadBytes,
 } from './samples.ts';
-import {
-  normalizeSaveName,
-} from './files.ts';
 import { projectIdFor } from './recovery-store.ts';
 import {
   destinationOwnership,
@@ -116,10 +116,6 @@ import {
 import { JUNCTION_TEMPLATE, WIRE_TEMPLATES } from '../symbols/templates.ts';
 import { templateForPlacement } from '../symbols/place.ts';
 import {
-  isMixoFileName,
-} from '../format/filename.ts';
-import { buildVerifiedDocumentBytes } from '../format/mixo-revision.ts';
-import {
   changeoverPositions,
   groupIdsWith,
   isProtectionCode,
@@ -170,7 +166,6 @@ import { faultFinding } from './fault-avisos.ts';
 import {
   checkComponentBinding,
   drawingHash,
-  serializeSidecar,
   writeComponentBindings,
   type ComponentShortcuts,
 } from './component-shortcuts.ts';
@@ -837,7 +832,7 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
 
   const writeDocument = useWriteDocument({ flash, ownershipOfDestination, writeSidecar });
 
-  const { saveDocumentFor, saveDocument } = useSaveDocument({
+  const { saveDocumentFor, saveDocument, saveAsConfirmed } = useSaveDocument({
     documentsRef,
     saveSequence,
     saveChain,
@@ -847,6 +842,7 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
     setSaveAsOpen,
     saveContextOf,
     liveContext,
+    revisionFor,
     writeDocument,
     writeSidecar,
     updateDoc,
@@ -868,70 +864,6 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
     saveDocumentFor,
     flash,
   });
-
-  /**
-   * El nombre ya elegido en el diálogo: se descarga con ése y se adopta como
-   * nombre del documento.
-   *
-   * La validación se repite acá y no se delega en `saveDocument`: el diálogo
-   * puede haber quedado abierto mientras el documento cambiaba, y escribir sin
-   * validar es irreversible. Tampoco se vuelve a llamar a `saveDocument` con
-   * `'save-as'`, que reabriría el diálogo en un bucle. Limpio sólo si el texto
-   * en pantalla sigue siendo el que se descargó.
-   */
-  const saveAsConfirmed = useCallback(
-    (chosen: string): void => {
-      setSaveAsOpen(false);
-      // El diálogo pertenece a la pestaña que lo abrió, aunque el foco haya
-      // cambiado mientras estaba visible.
-      const ownerId = saveAsOwner.current;
-      if (ownerId === null) return;
-      const owner = documentById(documentsRef.current, ownerId);
-      if (owner === null) return;
-      // La descarga es de la revisión que se estaba guardando: si el documento
-      // cambió mientras el diálogo estaba abierto, no se descarga otra cosa.
-      const revision = saveAsRevision.current;
-      if (revision === null || revisionFor(owner) !== revision) {
-        flash('no se guardó: el documento cambió mientras se elegía el nombre', 'error');
-        return;
-      }
-      if (!roundTrips(owner.state.text)) {
-        flash('no se guardó: el documento no re-parsea igual', 'error');
-        return;
-      }
-      const name = normalizeSaveName(chosen);
-      if (name === null) return;
-      const text = owner.state.text;
-      const native = isMixoFileName(name);
-      const hash = drawingHash(text);
-      const bindings = owner.bindings;
-      const payload = buildVerifiedDocumentBytes({
-        drawing: text,
-        native,
-        ...(native
-          ? {
-              keys: serializeSidecar({ version: 2, drawingHash: hash, sourceName: name, bindings }),
-              manifest: { format: 'cademixo' as const, version: 1 as const, sourceName: name },
-            }
-          : {}),
-      });
-      if (payload === null) {
-        flash('no se guardó: la revisión no coincide con los bytes a descargar', 'error');
-        return;
-      }
-      // Invalida cualquier guardado en vuelo: esta descarga es otra revisión.
-      saveSequence.current += 1;
-      downloadBytes(payload.bytes, name);
-      if (native) {
-        updateDoc(ownerId, (doc) => (doc.sidecarHandle === null ? doc : { ...doc, sidecarHandle: null }));
-      } else {
-        void writeSidecar(ownerId, text, owner.sidecarHandle, name, bindings);
-      }
-      writeComponentBindings(hash, bindings, { drawingHash: hash, sourceName: name });
-      flash(`descarga iniciada: ${name}; el archivo aún no está confirmado`);
-    },
-    [flash, revisionFor, updateDoc, writeSidecar],
-  );
 
   /**
    * Arranque con el primer ejemplo. StrictMode monta los efectos dos veces:

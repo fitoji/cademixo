@@ -4,7 +4,13 @@ import { isMixoFileName } from '../format/filename.ts';
 import { buildVerifiedDocumentBytes } from '../format/mixo-revision.ts';
 import { roundTrips } from '../model/project.ts';
 import { drawingHash, serializeSidecar, writeComponentBindings } from './component-shortcuts.ts';
-import { hasFileSystemAccess, pickSaveHandle, planSaveAction, suggestedSaveName } from './files.ts';
+import {
+  hasFileSystemAccess,
+  normalizeSaveName,
+  pickSaveHandle,
+  planSaveAction,
+  suggestedSaveName,
+} from './files.ts';
 import {
   documentById,
   type DocumentId,
@@ -34,6 +40,7 @@ export interface UseSaveDocumentInput {
   setSaveAsOpen: (open: boolean) => void;
   saveContextOf: (doc: OpenDocument) => SaveContext;
   liveContext: (id: DocumentId) => SaveContext | null;
+  revisionFor: (doc: OpenDocument) => number;
   writeDocument: (
     capture: SaveSnapshot,
     destination: FileSystemFileHandle,
@@ -64,6 +71,7 @@ export function useSaveDocument({
   setSaveAsOpen,
   saveContextOf,
   liveContext,
+  revisionFor,
   writeDocument,
   writeSidecar,
   updateDoc,
@@ -212,5 +220,69 @@ export function useSaveDocument({
     [saveDocumentFor],
   );
 
-  return { saveDocumentFor, saveDocument };
+  /**
+   * El nombre ya elegido en el diálogo: se descarga con ése y se adopta como
+   * nombre del documento.
+   *
+   * La validación se repite acá y no se delega en `saveDocument`: el diálogo
+   * puede haber quedado abierto mientras el documento cambiaba, y escribir sin
+   * validar es irreversible. Tampoco se vuelve a llamar a `saveDocument` con
+   * `'save-as'`, que reabriría el diálogo en un bucle. Limpio sólo si el texto
+   * en pantalla sigue siendo el que se descargó.
+   */
+  const saveAsConfirmed = useCallback(
+    (chosen: string): void => {
+      setSaveAsOpen(false);
+      // El diálogo pertenece a la pestaña que lo abrió, aunque el foco haya
+      // cambiado mientras estaba visible.
+      const ownerId = saveAsOwner.current;
+      if (ownerId === null) return;
+      const owner = documentById(documentsRef.current, ownerId);
+      if (owner === null) return;
+      // La descarga es de la revisión que se estaba guardando: si el documento
+      // cambió mientras el diálogo estaba abierto, no se descarga otra cosa.
+      const revision = saveAsRevision.current;
+      if (revision === null || revisionFor(owner) !== revision) {
+        flash('no se guardó: el documento cambió mientras se elegía el nombre', 'error');
+        return;
+      }
+      if (!roundTrips(owner.state.text)) {
+        flash('no se guardó: el documento no re-parsea igual', 'error');
+        return;
+      }
+      const name = normalizeSaveName(chosen);
+      if (name === null) return;
+      const text = owner.state.text;
+      const native = isMixoFileName(name);
+      const hash = drawingHash(text);
+      const bindings = owner.bindings;
+      const payload = buildVerifiedDocumentBytes({
+        drawing: text,
+        native,
+        ...(native
+          ? {
+              keys: serializeSidecar({ version: 2, drawingHash: hash, sourceName: name, bindings }),
+              manifest: { format: 'cademixo' as const, version: 1 as const, sourceName: name },
+            }
+          : {}),
+      });
+      if (payload === null) {
+        flash('no se guardó: la revisión no coincide con los bytes a descargar', 'error');
+        return;
+      }
+      // Invalida cualquier guardado en vuelo: esta descarga es otra revisión.
+      saveSequence.current += 1;
+      downloadBytes(payload.bytes, name);
+      if (native) {
+        updateDoc(ownerId, (doc) => (doc.sidecarHandle === null ? doc : { ...doc, sidecarHandle: null }));
+      } else {
+        void writeSidecar(ownerId, text, owner.sidecarHandle, name, bindings);
+      }
+      writeComponentBindings(hash, bindings, { drawingHash: hash, sourceName: name });
+      flash(`descarga iniciada: ${name}; el archivo aún no está confirmado`);
+    },
+    [flash, revisionFor, updateDoc, writeSidecar],
+  );
+
+  return { saveDocumentFor, saveDocument, saveAsConfirmed };
 }
