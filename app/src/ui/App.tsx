@@ -64,10 +64,8 @@ import {
   normalizeSaveName,
   pickOpenHandle,
   pickSaveHandle,
-  pickSidecarHandle,
   planSaveAction,
   suggestedSaveName,
-  writeHandle,
 } from './files.ts';
 import { publishRevision } from './save-adapter.ts';
 import { projectIdFor } from './recovery-store.ts';
@@ -189,12 +187,9 @@ import {
 import { faultFinding } from './fault-avisos.ts';
 import {
   checkComponentBinding,
-  downloadSidecar,
   drawingHash,
-  parseSidecar,
   readBindingsForDocument,
   serializeSidecar,
-  sidecarFileName,
   writeComponentBindings,
   type ComponentShortcuts,
 } from './component-shortcuts.ts';
@@ -255,6 +250,7 @@ import {
 } from './app-constants.ts';
 import { useRunFrameFeedback, type RunFrame } from './use-run-frame-feedback.ts';
 import { useRecovery } from './use-recovery.ts';
+import { useSidecar } from './use-sidecar.ts';
 import { StatusBar } from './StatusBar.tsx';
 import { RunStatusBadges } from './RunStatusBadges.tsx';
 import { HeaderControls } from './HeaderControls.tsx';
@@ -989,104 +985,14 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
     flash('proyecto nuevo', 'proyecto nuevo');
   }, [openLoaded, flash]);
 
-  /**
-   * Escribe el sidecar de atajos junto al destino. La primera vez pide el
-   * handle; después reescribe el mismo. Sin selectores, lo descarga.
-   *
-   * Devuelve el handle que el destino deja reutilizable, o `null` si no hay uno.
-   * Adoptarlo es tarea de la finalización, la única que sabe si esta escritura
-   * sigue siendo la vigente del documento capturado.
-   */
-  const writeSidecar = useCallback(
-    async (
-      ownerId: DocumentId,
-      text: string,
-      sidecar: FileSystemFileHandle | null,
-      cadName: string,
-      bindings: Readonly<Record<string, string>>,
-    ): Promise<FileSystemFileHandle | null> => {
-      const hasBindings = Object.keys(bindings).length > 0;
-      if (!hasBindings && sidecar === null) return null;
-      const hash = drawingHash(text);
-      const metadata: ComponentShortcuts = { version: 2, drawingHash: hash, sourceName: cadName, bindings };
-      writeComponentBindings(hash, bindings, { drawingHash: hash, sourceName: cadName });
-      if (!hasFileSystemAccess()) {
-        if (hasBindings) downloadSidecar(cadName, metadata);
-        return sidecar;
-      }
-      let handle = sidecar;
-      if (handle === null) {
-        try {
-          handle = await pickSidecarHandle(sidecarFileName(cadName));
-        } catch {
-          flash('el .cad se guardó sin los atajos: no se pudo abrir el selector del sidecar', 'error');
-          return null;
-        }
-        if (handle === null) {
-          flash('el .cad se guardó sin el archivo de atajos', 'error');
-          return null;
-        }
-      }
-      // Los atajos de otra pestaña no se pisan: el destino tiene que estar libre
-      // o ser el del propio documento, y sin prueba tampoco se escribe.
-      const ownership = await ownershipOfDestination(ownerId, handle);
-      if (!mayOverwrite(ownership)) {
-        flash(
-          ownership === 'other'
-            ? `el .cad se guardó sin los atajos: «${handle.name}» pertenece a otro documento abierto`
-            : `el .cad se guardó sin los atajos: no se pudo comprobar que «${handle.name}» no sea de otra pestaña`,
-          'error',
-        );
-        return sidecar;
-      }
-      try {
-        await writeHandle(handle, serializeSidecar(metadata));
-        return handle;
-      } catch {
-        flash('el .cad se guardó pero falló la escritura de los atajos', 'error');
-        return sidecar;
-      }
-    },
-    [flash, ownershipOfDestination],
-  );
-
-  const exportComponentShortcuts = useCallback((): void => {
-    const bindings = componentShortcuts.bindings;
-    if (Object.keys(bindings).length === 0) {
-      flash('no hay atajos para exportar');
-      return;
-    }
-    const hash = state ? drawingHash(state.text) : '';
-    downloadSidecar(fileName, { version: 2, drawingHash: hash, sourceName: fileName, bindings });
-  }, [componentShortcuts, state, fileName, flash]);
-
-  const importSidecarFile = useCallback(
-    async (file: File): Promise<void> => {
-      const parsed = parseSidecar(await file.text());
-      if (!parsed) {
-        flash('el archivo de atajos no es válido', 'error');
-        return;
-      }
-      const hash = state ? drawingHash(state.text) : '';
-      if (parsed.drawingHash && hash !== parsed.drawingHash) {
-        flash('los atajos son de otro dibujo; revisalos', 'error');
-      }
-      setComponentShortcuts(writeComponentBindings(hash, parsed.bindings, { drawingHash: hash, sourceName: fileName }));
-      flash(`${Object.keys(parsed.bindings).length} atajos importados`, 'abrir archivo');
-    },
-    [state, fileName, flash],
-  );
-
-  const importComponentShortcuts = useCallback((): void => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = '.json,application/json';
-    input.onchange = () => {
-      const file = input.files?.[0];
-      if (file) void importSidecarFile(file);
-    };
-    input.click();
-  }, [importSidecarFile]);
+  const { writeSidecar, exportComponentShortcuts, importComponentShortcuts } = useSidecar({
+    state,
+    fileName,
+    componentShortcuts,
+    setComponentShortcuts,
+    flash,
+    ownershipOfDestination,
+  });
 
   /**
    * Escribe la revisión capturada en el destino capturado. Devuelve el desenlace
