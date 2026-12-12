@@ -1,37 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { JSX } from 'react';
 import {
-  BookOpenIcon,
-  ClipboardPasteIcon,
-  CopyIcon,
-  DownloadIcon,
-  FolderOpenIcon,
-  FilePlusIcon,
-  FileTextIcon,
-  Grid3x3Icon,
-  LayoutTemplateIcon,
-  MagnetIcon,
-  Maximize2Icon,
-  MonitorIcon,
   MoonIcon,
-  PaletteIcon,
-  PanelsTopLeftIcon,
   PlayIcon,
   SquareIcon,
-  FlipHorizontal2Icon,
-  FlipVertical2Icon,
   Redo2Icon,
-  RotateCcwIcon,
-  RotateCwIcon,
-  SaveAllIcon,
   SaveIcon,
-  SparklesIcon,
   SunIcon,
-  SunMediumIcon,
-  Table2Icon,
-  Trash2Icon,
   Undo2Icon,
-  UploadIcon,
   Volume2Icon,
   VolumeXIcon,
 } from 'lucide-react';
@@ -245,20 +221,6 @@ import {
 } from '@/components/ui/sheet';
 import {
   Menubar,
-  MenubarLabel,
-  MenubarCheckboxItem,
-  MenubarContent,
-  MenubarGroup,
-  MenubarItem,
-  MenubarMenu,
-  MenubarRadioGroup,
-  MenubarRadioItem,
-  MenubarSeparator,
-  MenubarShortcut,
-  MenubarSub,
-  MenubarSubContent,
-  MenubarSubTrigger,
-  MenubarTrigger,
 } from '@/components/ui/menubar';
 import { Separator } from '@/components/ui/separator';
 import { Spinner } from '@/components/ui/spinner';
@@ -274,7 +236,10 @@ import { ShortcutsDialog } from './ShortcutsDialog.tsx';
 import { ConnectionsDialog } from './ConnectionsDialog.tsx';
 import { SaveAsDialog } from './SaveAsDialog.tsx';
 import { RecoveryDialog } from './RecoveryDialog.tsx';
-import { getScope, setScope, subscribeScope } from '../symbols/scope.ts';
+import {
+  getScope,
+  subscribeScope,
+} from '../symbols/scope.ts';
 import { getSettings, setSettings, setStyleDefaults, subscribeSettings, wireStroke } from './settings.ts';
 import {
   applyAppearance,
@@ -306,6 +271,10 @@ import {
 import { useRunFrameFeedback, type RunFrame } from './use-run-frame-feedback.ts';
 import { useRecovery } from './use-recovery.ts';
 import { StatusBar } from './StatusBar.tsx';
+import { FileMenu } from './FileMenu.tsx';
+import { EditMenu } from './EditMenu.tsx';
+import { ViewMenu } from './ViewMenu.tsx';
+import { SimulationMenu } from './SimulationMenu.tsx';
 import { FaultDialog, type FaultDialogState } from './FaultDialog.tsx';
 import { CloseRequestDialog } from './CloseRequestDialog.tsx';
 import { useExportToCade } from './use-export-cade.ts';
@@ -2824,320 +2793,67 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
           </Tooltip>
 
           <Menubar>
-            <MenubarMenu>
-              <MenubarTrigger>Archivo</MenubarTrigger>
-              <MenubarContent>
-                <MenubarGroup>
-                  <MenubarItem onSelect={newProject}>
-                    <FilePlusIcon />
-                    Nuevo
-                  </MenubarItem>
-                  <MenubarItem onSelect={() => void openDocument()}>
-                    <FolderOpenIcon />
-                    Abrir…
-                  </MenubarItem>
-                  <MenubarSub>
-                    <MenubarSubTrigger>
-                      <BookOpenIcon />
-                      Ejemplos
-                    </MenubarSubTrigger>
-                    <MenubarSubContent>
-                      <MenubarGroup>
-                        {SAMPLES.map((s) => (
-                          <MenubarItem
-                            key={s.name}
-                            onSelect={() => {
-                              void loadSample(s).then((text) => {
-                                if (openLoaded(text, s.name)) cue('abrir archivo');
-                              });
-                            }}
-                          >
-                            {s.label}
-                            {cadFileName(fileName) === cadFileName(s.name) && <MenubarShortcut>actual</MenubarShortcut>}
-                          </MenubarItem>
-                        ))}
-                      </MenubarGroup>
-                    </MenubarSubContent>
-                  </MenubarSub>
-                </MenubarGroup>
-                <MenubarSeparator />
-                <MenubarGroup>
-                  <MenubarItem onSelect={() => void saveDocument('save')}>
-                    <SaveIcon />
-                    Guardar
-                    <MenubarShortcut>{hintSave}</MenubarShortcut>
-                  </MenubarItem>
-                  <MenubarSub>
-                    <MenubarSubTrigger>
-                      <SaveAllIcon />
-                      Guardar como
-                      <MenubarShortcut>{hintSaveAs}</MenubarShortcut>
-                    </MenubarSubTrigger>
-                    <MenubarSubContent>
-                      <MenubarItem onSelect={() => void saveDocument('save-as', 'cade')}>
-                        Esquema CADe (.cad)
-                      </MenubarItem>
-                      <MenubarItem onSelect={() => void saveDocument('save-as', 'mixo')}>
-                        Proyecto cadeMixo (.mixo)
-                      </MenubarItem>
-                    </MenubarSubContent>
-                  </MenubarSub>
-                  <MenubarItem onSelect={() => void exportToCade()}>
-                    <DownloadIcon />
-                    Exportar para CADe…
-                  </MenubarItem>
-                  <MenubarItem onSelect={() => void openRecovery()}>
-                    <RotateCcwIcon />
-                    Recuperar versión…
-                  </MenubarItem>
-                </MenubarGroup>
-                <MenubarSeparator />
-                <MenubarGroup>
-                  <MenubarItem onSelect={importComponentShortcuts}>
-                    <UploadIcon />
-                    Importar atajos…
-                  </MenubarItem>
-                  <MenubarItem onSelect={exportComponentShortcuts}>
-                    <DownloadIcon />
-                    Exportar atajos
-                  </MenubarItem>
-                </MenubarGroup>
-                <MenubarSeparator />
-                <MenubarGroup>
-                  <MenubarItem disabled={!titleWritable} onSelect={() => setProjectSettingsOpen(true)}>
-                    <PaletteIcon />
-                    Configuración del proyecto…
-                  </MenubarItem>
-                </MenubarGroup>
-              </MenubarContent>
-            </MenubarMenu>
-
-            <MenubarMenu>
-              <MenubarTrigger>Editar</MenubarTrigger>
-              <MenubarContent>
-                <MenubarGroup>
-                  <MenubarItem disabled={editingLocked || state.past.length === 0} onSelect={deshacer}>
-                    <Undo2Icon />
-                    Deshacer
-                    <MenubarShortcut>{hintUndo}</MenubarShortcut>
-                  </MenubarItem>
-                  <MenubarItem disabled={editingLocked || state.future.length === 0} onSelect={rehacer}>
-                    <Redo2Icon />
-                    Rehacer
-                    <MenubarShortcut>{hintRedo}</MenubarShortcut>
-                  </MenubarItem>
-                </MenubarGroup>
-                <MenubarSeparator />
-                <MenubarGroup>
-                  <MenubarItem
-                    disabled={running || state.selection.length === 0}
-                    onSelect={() => {
-                      setState((s) => (s ? copySelection(s) : s));
-                      flash('copiado');
-                    }}
-                  >
-                    <CopyIcon />
-                    Copiar
-                    <MenubarShortcut>{hintCopy}</MenubarShortcut>
-                  </MenubarItem>
-                  <MenubarItem disabled={editingLocked} onSelect={() => setState((s) => (s ? paste(s) : s))}>
-                    <ClipboardPasteIcon />
-                    Pegar
-                    <MenubarShortcut>{hintPaste}</MenubarShortcut>
-                  </MenubarItem>
-                </MenubarGroup>
-                <MenubarSeparator />
-                <MenubarGroup>
-                  <MenubarItem disabled={editingLocked} onSelect={() => orientSelection('rotate-right')}>
-                    <RotateCwIcon />
-                    Girar a la derecha
-                    <MenubarShortcut>{hintRotateRight}</MenubarShortcut>
-                  </MenubarItem>
-                  <MenubarItem disabled={editingLocked} onSelect={() => orientSelection('rotate-left')}>
-                    <RotateCcwIcon />
-                    Girar a la izquierda
-                    <MenubarShortcut>{hintRotateLeft}</MenubarShortcut>
-                  </MenubarItem>
-                  <MenubarItem disabled={editingLocked} onSelect={() => orientSelection('mirror-v')}>
-                    <FlipVertical2Icon />
-                    Espejo vertical
-                  </MenubarItem>
-                  <MenubarItem disabled={editingLocked} onSelect={() => orientSelection('mirror-h')}>
-                    <FlipHorizontal2Icon />
-                    Espejo horizontal
-                  </MenubarItem>
-                  <MenubarItem variant="destructive" disabled={editingLocked || state.selection.length === 0} onSelect={() => setState(deleteSelection(state))}>
-                    <Trash2Icon />
-                    Borrar selección
-                    <MenubarShortcut>{hintDelete}</MenubarShortcut>
-                  </MenubarItem>
-                </MenubarGroup>
-                <MenubarSeparator />
-                <MenubarGroup>
-                  <MenubarItem disabled={editingLocked || !titleWritable} onSelect={() => setTitleBlockOpen(true)}>
-                    <FileTextIcon />
-                    Cajetín
-                  </MenubarItem>
-                </MenubarGroup>
-              </MenubarContent>
-            </MenubarMenu>
-
-            <MenubarMenu>
-              <MenubarTrigger>Ver</MenubarTrigger>
-              <MenubarContent>
-                <MenubarGroup>
-                  <MenubarCheckboxItem checked={showGrid} onCheckedChange={(checked) => setShowGrid(checked === true)}>
-                    <Grid3x3Icon />
-                    Grilla
-                  </MenubarCheckboxItem>
-                  <MenubarCheckboxItem checked={snap} onCheckedChange={(checked) => setSnap(checked === true)}>
-                    <MagnetIcon />
-                    Snap (paso de 3)
-                  </MenubarCheckboxItem>
-                  <MenubarItem onSelect={() => setFitToken((t) => t + 1)}>
-                    <Maximize2Icon />
-                    Encuadrar
-                    <MenubarShortcut>{hintFit}</MenubarShortcut>
-                  </MenubarItem>
-                  <MenubarItem onSelect={() => setSheetFitToken((t) => t + 1)}>
-                    <FileTextIcon />
-                    Encuadrar hoja
-                  </MenubarItem>
-                  <MenubarItem onSelect={openConnections}>
-                    <Table2Icon />
-                    Tabla de conexiones
-                  </MenubarItem>
-                  <MenubarSub>
-                    <MenubarSubTrigger>
-                      <PanelsTopLeftIcon />
-                      Paneles
-                    </MenubarSubTrigger>
-                    <MenubarSubContent>
-                      <MenubarCheckboxItem
-                        checked={settings.registroSimulacion}
-                        onCheckedChange={(checked) => setSettings({ registroSimulacion: checked === true })}
-                      >
-                        Registro de simulación
-                      </MenubarCheckboxItem>
-                      <MenubarCheckboxItem
-                        checked={settings.controlesFijados}
-                        onCheckedChange={(checked) => setSettings({ controlesFijados: checked === true })}
-                      >
-                        Controles fijados
-                      </MenubarCheckboxItem>
-                      <MenubarCheckboxItem
-                        checked={settings.controlesDetectados}
-                        onCheckedChange={(checked) => setSettings({ controlesDetectados: checked === true })}
-                      >
-                        Mandos del circuito
-                      </MenubarCheckboxItem>
-                      {/* La sección vive dentro del Inspector: marcarla lo abre
-                          en su vista de siempre. Cerrar el Inspector no la
-                          apaga, y ocultarla no cierra el Inspector. */}
-                      <MenubarCheckboxItem
-                        checked={settings.conexionesInspector}
-                        onCheckedChange={(checked) => {
-                          const visible = checked === true;
-                          setSettings({ conexionesInspector: visible });
-                          if (!visible) return;
-                          setSheetView('propiedades');
-                          setPropertiesOpen(true);
-                        }}
-                      >
-                        Conexiones en el Inspector
-                      </MenubarCheckboxItem>
-                    </MenubarSubContent>
-                  </MenubarSub>
-                </MenubarGroup>
-                <MenubarSeparator />
-                <MenubarGroup>
-                  <MenubarItem onSelect={openShortcuts}>
-                    <BookOpenIcon />
-                    Atajos
-                  </MenubarItem>
-                  <MenubarItem onSelect={() => setSettingsOpen(true)}>
-                    <PaletteIcon />
-                    Configuración…
-                  </MenubarItem>
-                </MenubarGroup>
-                <MenubarSeparator />
-                <MenubarLabel>Estilos</MenubarLabel>
-                <MenubarRadioGroup
-                  value={styleMode}
-                  onValueChange={(value) => setStyleMode(value as StyleMode)}
-                >
-                  <MenubarRadioItem value="moderno">
-                    <LayoutTemplateIcon />
-                    Moderno
-                  </MenubarRadioItem>
-                  <MenubarRadioItem value="clasico">
-                    <MonitorIcon />
-                    Clásico
-                  </MenubarRadioItem>
-                  <MenubarRadioItem value="neon">
-                    <SparklesIcon />
-                    Neon
-                  </MenubarRadioItem>
-                  <MenubarRadioItem value="clara">
-                    <SunMediumIcon />
-                    Clara
-                  </MenubarRadioItem>
-                </MenubarRadioGroup>
-                <MenubarSeparator />
-                <MenubarLabel>Modo de color</MenubarLabel>
-                <MenubarRadioGroup
-                  value={fixedMode ?? mode}
-                  onValueChange={(value) => setMode(value as Mode)}
-                >
-                  <MenubarRadioItem value="light" disabled={fixedMode !== null}>
-                    <SunIcon />
-                    Modo día
-                  </MenubarRadioItem>
-                  <MenubarRadioItem value="dark" disabled={fixedMode !== null}>
-                    <MoonIcon />
-                    Modo noche
-                  </MenubarRadioItem>
-                </MenubarRadioGroup>
-                <MenubarSeparator />
-                <MenubarCheckboxItem
-                  checked={scope === 'cadesimu'}
-                  onCheckedChange={(checked) => setScope(checked === true ? 'cadesimu' : 'all')}
-                >
-                  Solo componentes CADe_SIMU
-                </MenubarCheckboxItem>
-              </MenubarContent>
-            </MenubarMenu>
-
-            <MenubarMenu>
-              <MenubarTrigger>Simulación</MenubarTrigger>
-              <MenubarContent>
-                <MenubarGroup>
-                  <MenubarItem
-                    onSelect={toggleSimulation}
-                    className={cn(
-                      runActive
-                        ? 'text-red-600 focus:text-red-700 dark:text-red-400 dark:focus:text-red-300'
-                        : 'text-green-600 focus:text-green-700 dark:text-green-400 dark:focus:text-green-300'
-                    )}
-                  >
-                    {runActive ? <SquareIcon /> : <PlayIcon />}
-                    {runActive ? 'Detener simulación' : 'Simular documento'}
-                    <span className="ml-auto pl-4 font-mono text-[11px] text-muted-foreground">espacio</span>
-                  </MenubarItem>
-                  {!runActive && documents.ids.length > 1 && (
-                    <MenubarItem
-                      onSelect={() => {
-                        unlockAudio();
-                        void startAllSimulation();
-                      }}
-                    >
-                      <PlayIcon />
-                      Simular todos los documentos
-                    </MenubarItem>
-                  )}
-                </MenubarGroup>
-              </MenubarContent>
-            </MenubarMenu>
+            <FileMenu
+              fileName={fileName}
+              titleWritable={titleWritable}
+              hintSave={hintSave}
+              hintSaveAs={hintSaveAs}
+              newProject={newProject}
+              openDocument={openDocument}
+              openLoaded={openLoaded}
+              saveDocument={saveDocument}
+              exportToCade={exportToCade}
+              openRecovery={openRecovery}
+              importComponentShortcuts={importComponentShortcuts}
+              exportComponentShortcuts={exportComponentShortcuts}
+              setProjectSettingsOpen={setProjectSettingsOpen}
+            />
+            <EditMenu
+              state={state}
+              setState={setState}
+              editingLocked={editingLocked}
+              running={running}
+              titleWritable={titleWritable}
+              deshacer={deshacer}
+              rehacer={rehacer}
+              orientSelection={orientSelection}
+              flash={flash}
+              setTitleBlockOpen={setTitleBlockOpen}
+              hintUndo={hintUndo}
+              hintRedo={hintRedo}
+              hintCopy={hintCopy}
+              hintPaste={hintPaste}
+              hintRotateRight={hintRotateRight}
+              hintRotateLeft={hintRotateLeft}
+              hintDelete={hintDelete}
+            />
+            <ViewMenu
+              showGrid={showGrid}
+              setShowGrid={setShowGrid}
+              snap={snap}
+              setSnap={setSnap}
+              setFitToken={setFitToken}
+              setSheetFitToken={setSheetFitToken}
+              hintFit={hintFit}
+              openConnections={openConnections}
+              openShortcuts={openShortcuts}
+              settings={settings}
+              setSheetView={setSheetView}
+              setPropertiesOpen={setPropertiesOpen}
+              setSettingsOpen={setSettingsOpen}
+              styleMode={styleMode}
+              setStyleMode={setStyleMode}
+              fixedMode={fixedMode}
+              mode={mode}
+              setMode={setMode}
+              scope={scope}
+            />
+            <SimulationMenu
+              runActive={runActive}
+              documentCount={documents.ids.length}
+              toggleSimulation={toggleSimulation}
+              startAllSimulation={startAllSimulation}
+            />
           </Menubar>
 
           <input
