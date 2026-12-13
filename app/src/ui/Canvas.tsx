@@ -1244,11 +1244,20 @@ export function Canvas(props: Props): JSX.Element {
         />
         <DockButton
           tabIndex={dockTabIndex(2)}
-          pressed={cableMode === 'ortogonal'}
+          pressed={cableMode !== 'actual'}
           onClick={() =>
-            setSettings({ cableHandling: cableMode === 'ortogonal' ? 'actual' : 'ortogonal' })
+            setSettings({
+              cableHandling:
+                cableMode === 'actual' ? 'ortogonal' : cableMode === 'ortogonal' ? 'rejilla' : 'actual',
+            })
           }
-          label="Cables ortogonales (Wybrow)"
+          label={
+            cableMode === 'rejilla'
+              ? 'Cables ortogonales (rejilla)'
+              : cableMode === 'ortogonal'
+                ? 'Cables ortogonales (Wybrow)'
+                : 'Cables: actual'
+          }
           icon={<RouteIcon className="size-3.5" />}
         />
         <span className="mx-0.5 h-4 w-px bg-border" aria-hidden="true" />

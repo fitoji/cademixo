@@ -58,6 +58,7 @@ import {
   connectionGroups,
   planCableMove,
   prepareCableMove,
+  routerOf,
   type CableHandling,
   type MoveDelta,
   type MoveProposal,
@@ -450,7 +451,7 @@ export function moveSelection(
   mode: CableHandling = 'actual',
 ): EditorState {
   if (mode === 'actual') return moveSelectionActual(state, dx, dy);
-  return moveSelectionOrthogonal(state, dx, dy).state;
+  return moveSelectionOrthogonal(state, dx, dy, mode).state;
 }
 
 function moveSelectionActual(state: EditorState, dx: number, dy: number): EditorState {
@@ -498,6 +499,7 @@ function moveSelectionOrthogonal(
   state: EditorState,
   dx: number,
   dy: number,
+  mode: CableHandling = 'ortogonal',
 ): { ok: boolean; state: EditorState; reason?: string } {
   if (state.selection.length === 0 || (dx === 0 && dy === 0)) return { ok: true, state };
   const project = projectOf(state);
@@ -507,7 +509,7 @@ function moveSelectionOrthogonal(
   // traslación explícita de siempre.
   if (!hasComponent) return { ok: true, state: moveSelectionActual(state, dx, dy) };
 
-  const ctx = prepareCableMove(project.records, selected);
+  const ctx = prepareCableMove(project.records, selected, undefined, undefined, { router: routerOf(mode) });
   // Preview rápido: geometría local/router sin reconstruir la red. La
   // comprobación definitiva se hace sobre el texto exacto que se confirma.
   let plan = planCableMove(ctx, dx, dy, { validate: false });
@@ -1535,7 +1537,7 @@ export function applyDragResult(
 ): DragResult {
   if (op.kind === 'move') {
     if (mode === 'actual') return { ok: true, state: moveSelectionActual(state, op.dx, op.dy) };
-    return moveSelectionOrthogonal(state, op.dx, op.dy);
+    return moveSelectionOrthogonal(state, op.dx, op.dy, mode);
   }
   if (op.kind === 'vertex') return { ok: true, state: moveVertex(state, op.from, op.to, op.sheet ?? 0) };
   if (op.kind === 'segment') return { ok: true, state: moveSegment(state, op.id, op.at, op.to, op.sheet ?? 0) };

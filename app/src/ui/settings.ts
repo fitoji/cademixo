@@ -83,7 +83,8 @@ export type Settings = {
   sonidoMotor: boolean;
   /**
    * Manejo de cables al mover componentes: `actual` (geometría de siempre) u
-   * `ortogonal` (deformación local + router de Wybrow). Ausente o desconocido
+   * `ortogonal` (deformación local + router de Wybrow) o `rejilla` (misma
+   * deformación, pero rutas con A* sobre la rejilla). Ausente o desconocido
    * cae a `actual`.
    */
   cableHandling: CableHandling;

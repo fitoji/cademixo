@@ -32,10 +32,15 @@ import {
 import { attachPoints, type Point } from '../pins.ts';
 import { JUNCTION_CODE, buildNetwork, netKey, type Network, type NetNode } from '../network.ts';
 import { normalizeOrthogonal, EPS } from './geometry.ts';
+import { routeLattice } from './lattice-router.ts';
 import { routeOrthogonal, type Box } from './router.ts';
 
-export type CableHandling = 'actual' | 'ortogonal';
-export const CABLE_HANDLINGS: readonly CableHandling[] = ['actual', 'ortogonal'];
+export type CableHandling = 'actual' | 'ortogonal' | 'rejilla';
+export const CABLE_HANDLINGS: readonly CableHandling[] = ['actual', 'ortogonal', 'rejilla'];
+
+/** Motor de rutas del modo no-actual: continuo (Wybrow) o A* sobre la rejilla. */
+export type CableRouter = 'continuo' | 'rejilla';
+export const routerOf = (mode: CableHandling): CableRouter => (mode === 'rejilla' ? 'rejilla' : 'continuo');
 
 export type MoveStrategy = 'actual' | 'local' | 'wybrow';
 
@@ -119,6 +124,8 @@ interface AttachedWire {
 }
 
 export interface CableMoveContext {
+  /** Motor de rutas: `rejilla` usa el A* sobre la rejilla y reintenta órdenes. */
+  router: CableRouter;
   records: readonly CadeRecordModel[];
   selection: ReadonlySet<number>;
   pins: Map<number, Point[]>;
@@ -323,7 +330,7 @@ export function prepareCableMove(
   selection: ReadonlySet<number>,
   pins?: Map<number, Point[]>,
   network?: Network,
-  opts: { groups?: boolean } = {},
+  opts: { groups?: boolean; router?: CableRouter } = {},
 ): CableMoveContext {
   const attach = pins ?? attachPoints([...records]);
   const net = network ?? buildNetwork([...records], 'router');
@@ -431,6 +438,7 @@ export function prepareCableMove(
     boxes,
     pinPoints,
     junctionPoints,
+    router: opts.router ?? 'continuo',
     groups: opts.groups === false ? [] : connectionGroups(records, net, attach),
     grid: 3,
   };
@@ -747,6 +755,30 @@ function routeStub(
   } else {
     guide.push({ ...from }, { ...to });
   }
+  // Modo `rejilla`: A* sobre la rejilla del editor. Los vértices quedan en
+  // rejilla y el coste depende de la ventana, no del número de obstáculos. Si
+  // los extremos no están en rejilla se usa el router continuo.
+  const lattice = ctx.router !== 'rejilla' ? null : routeLattice({
+    from,
+    to,
+    grid: ctx.grid,
+    boxes: localObstacles,
+    blockPoints: [
+      ...ctx.pinPoints
+        .filter((pin) => !ctx.selection.has(pin.componentId) && !samePoint(pin.point, from) && !samePoint(pin.point, to))
+        .map((pin) => pin.point),
+      ...ctx.junctionPoints.filter((j) => j.net !== net && !samePoint(j, from) && !samePoint(j, to)),
+    ],
+    avoid: localRisk.filter((r) => r.net !== net).map((r) => r.points),
+    preferred: guide,
+    maxMargin: 60,
+  });
+  if (lattice && !lattice.offLattice) {
+    if (!lattice.found) return null;
+    const clear = allObstacles.filter((b) => !strictInsideBox(b, from) && !strictInsideBox(b, to));
+    if (!routeClear(lattice.waypoints, clear)) return null;
+    return separateRoute([...lattice.waypoints], risk, net, ctx.grid, clear);
+  }
   const route = routeOrthogonal({
     from,
     to,
@@ -773,6 +805,26 @@ const obstaclesOf = (ctx: CableMoveContext): Box[] =>
     .map((b) => ({ minX: b.minX, minY: b.minY, maxX: b.maxX, maxY: b.maxY }));
 
 function tryRouter(ctx: CableMoveContext, dx: number, dy: number): MoveProposal | { reason: string } {
+  const first = tryRouterOrdered(ctx, dx, dy, ctx.attached);
+  if (ctx.router !== 'rejilla' || !('reason' in first) || ctx.attached.length < 2) return first;
+  // El enrutado es voraz por cable (cada ruta bloquea a las siguientes): si un
+  // orden falla se prueban el inverso y algunas rotaciones antes de rechazar.
+  const n = ctx.attached.length;
+  const orders = [[...ctx.attached].reverse()];
+  for (let k = 1; k < Math.min(n, 3); k++) orders.push([...ctx.attached.slice(k), ...ctx.attached.slice(0, k)]);
+  for (const order of orders) {
+    const next = tryRouterOrdered(ctx, dx, dy, order);
+    if (!('reason' in next)) return next;
+  }
+  return first;
+}
+
+function tryRouterOrdered(
+  ctx: CableMoveContext,
+  dx: number,
+  dy: number,
+  attached: CableMoveContext['attached'],
+): MoveProposal | { reason: string } {
   const positions = new Map<number, { x: number; y: number }>();
   for (const rec of ctx.records) {
     if (rec.kind === 'component' && ctx.selection.has(rec.id)) {
@@ -848,7 +900,7 @@ function tryRouter(ctx: CableMoveContext, dx: number, dy: number): MoveProposal 
     handled.add(id);
   }
 
-  for (const wire of ctx.attached) {
+  for (const wire of attached) {
     if (handled.has(wire.id)) continue;
     const net = sameNet(ctx, wire.id);
 

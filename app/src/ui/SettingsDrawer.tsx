@@ -209,10 +209,14 @@ export function SettingsDrawer({
                 <ToggleGroupItem value="ortogonal" aria-label="Manejo de cables ortogonal Wybrow">
                   Ortogonal (Wybrow)
                 </ToggleGroupItem>
+                <ToggleGroupItem value="rejilla" aria-label="Manejo de cables ortogonal sobre rejilla">
+                  Ortogonal (rejilla)
+                </ToggleGroupItem>
               </ToggleGroup>
               <FieldDescription className="font-mono text-[11px]">
                 Al mover componentes, Actual conserva la geometría de siempre. Ortogonal mantiene los
                 tramos en sus carriles y enruta alrededor de obstáculos sin cambiar las conexiones.
+                Rejilla hace lo mismo con rutas siempre sobre la rejilla y reintenta otros órdenes de cables.
               </FieldDescription>
             </Field>
 

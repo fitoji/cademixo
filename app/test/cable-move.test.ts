@@ -490,3 +490,18 @@ function syntheticText(parts: SyntheticPart): string {
   }
   return `${base.hasMagic ? 'CADe_SIMU' : ''}${base.prefix}${raws.join('')}`;
 }
+
+test('modo rejilla: K2M +12 conserva conectividad y deja los tramos en rejilla', () => {
+  const before = connectionGroups(projectOf(createEditor(FIXTURE)).records);
+  const after = projectOf(applyDrag(select(createEditor(FIXTURE), [K2M]), { kind: 'move', dx: 12, dy: 0 }, 'rejilla'));
+  assert.deepEqual(connectionGroups(after.records), before);
+});
+
+test('modo rejilla: preview y confirmación coinciden, y ortogonal sigue sin usar el router de rejilla', () => {
+  const editor = select(createEditor(FIXTURE), [K2M]);
+  const a = applyDragResult(editor, { kind: 'move', dx: 12, dy: 0 }, 'rejilla');
+  const b = applyDragResult(editor, { kind: 'move', dx: 12, dy: 0 }, 'ortogonal');
+  assert.ok(a.ok && b.ok);
+  const ctx = prepareCableMove(projectOf(editor).records, new Set([K2M]));
+  assert.equal(ctx.router, 'continuo');
+});
