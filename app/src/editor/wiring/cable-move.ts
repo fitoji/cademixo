@@ -35,8 +35,12 @@ import { normalizeOrthogonal, EPS } from './geometry.ts';
 import { routeLattice } from './lattice-router.ts';
 import { routeOrthogonal, type Box } from './router.ts';
 
-export type CableHandling = 'actual' | 'ortogonal';
-export const CABLE_HANDLINGS: readonly CableHandling[] = ['actual', 'ortogonal'];
+export type CableHandling = 'actual' | 'ortogonal' | 'rejilla';
+export const CABLE_HANDLINGS: readonly CableHandling[] = ['actual', 'ortogonal', 'rejilla'];
+
+/** Motor de rutas del modo no-actual: continuo (Wybrow) o A* sobre la rejilla. */
+export type CableRouter = 'continuo' | 'rejilla';
+export const routerOf = (mode: CableHandling): CableRouter => (mode === 'rejilla' ? 'rejilla' : 'continuo');
 
 export type MoveStrategy = 'actual' | 'local' | 'wybrow';
 
@@ -120,6 +124,8 @@ interface AttachedWire {
 }
 
 export interface CableMoveContext {
+  /** Motor de rutas: `rejilla` usa el A* sobre la rejilla y reintenta órdenes. */
+  router: CableRouter;
   records: readonly CadeRecordModel[];
   selection: ReadonlySet<number>;
   pins: Map<number, Point[]>;
@@ -324,7 +330,7 @@ export function prepareCableMove(
   selection: ReadonlySet<number>,
   pins?: Map<number, Point[]>,
   network?: Network,
-  opts: { groups?: boolean } = {},
+  opts: { groups?: boolean; router?: CableRouter } = {},
 ): CableMoveContext {
   const attach = pins ?? attachPoints([...records]);
   const net = network ?? buildNetwork([...records], 'router');
@@ -432,6 +438,7 @@ export function prepareCableMove(
     boxes,
     pinPoints,
     junctionPoints,
+    router: opts.router ?? 'continuo',
     groups: opts.groups === false ? [] : connectionGroups(records, net, attach),
     grid: 3,
   };
@@ -748,10 +755,10 @@ function routeStub(
   } else {
     guide.push({ ...from }, { ...to });
   }
-  // Camino principal: A* sobre la rejilla del editor. Los vértices quedan en
+  // Modo `rejilla`: A* sobre la rejilla del editor. Los vértices quedan en
   // rejilla y el coste depende de la ventana, no del número de obstáculos. Si
   // los extremos no están en rejilla se usa el router continuo.
-  const lattice = routeLattice({
+  const lattice = ctx.router !== 'rejilla' ? null : routeLattice({
     from,
     to,
     grid: ctx.grid,
@@ -766,7 +773,7 @@ function routeStub(
     preferred: guide,
     maxMargin: 60,
   });
-  if (!lattice.offLattice) {
+  if (lattice && !lattice.offLattice) {
     if (!lattice.found) return null;
     const clear = allObstacles.filter((b) => !strictInsideBox(b, from) && !strictInsideBox(b, to));
     if (!routeClear(lattice.waypoints, clear)) return null;
@@ -799,7 +806,7 @@ const obstaclesOf = (ctx: CableMoveContext): Box[] =>
 
 function tryRouter(ctx: CableMoveContext, dx: number, dy: number): MoveProposal | { reason: string } {
   const first = tryRouterOrdered(ctx, dx, dy, ctx.attached);
-  if (!('reason' in first) || ctx.attached.length < 2) return first;
+  if (ctx.router !== 'rejilla' || !('reason' in first) || ctx.attached.length < 2) return first;
   // El enrutado es voraz por cable (cada ruta bloquea a las siguientes): si un
   // orden falla se prueban el inverso y algunas rotaciones antes de rechazar.
   const n = ctx.attached.length;

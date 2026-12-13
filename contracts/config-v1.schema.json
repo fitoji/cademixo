@@ -25,7 +25,7 @@
         "sonidosSimulacion": { "type": "boolean" },
         "silenciado": { "type": "boolean" },
         "sonidoMotor": { "type": "boolean" },
-        "cableHandling": { "enum": ["actual", "ortogonal"] },
+        "cableHandling": { "enum": ["actual", "ortogonal", "rejilla"] },
         "wireDraw": { "enum": ["clics", "arrastre"] }
       }
     },

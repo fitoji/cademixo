@@ -5,7 +5,7 @@ type SettingEnums = {
   pinSize: 'chico' | 'normal' | 'grande';
   wireWidth: 'fino' | 'normal' | 'grueso';
   paneles: 'horizontal' | 'vertical';
-  cableHandling: 'actual' | 'ortogonal';
+  cableHandling: 'actual' | 'ortogonal' | 'rejilla';
   wireDraw: 'clics' | 'arrastre';
 };
 type SettingsPatch = Readonly<Partial<{

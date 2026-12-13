@@ -18,6 +18,7 @@ import {
   cablePlanToDelta,
   planCableMove,
   prepareCableMove,
+  routerOf,
   type CableHandling,
   type CableMoveContext,
   type CableMovePlan,
@@ -60,8 +61,8 @@ export function prepareComponentMovePreview(
     pins,
     selection,
     cable:
-      mode === 'ortogonal'
-        ? prepareCableMove(records, selection, pins, network, { groups: false })
+      mode !== 'actual'
+        ? prepareCableMove(records, selection, pins, network, { groups: false, router: routerOf(mode) })
         : null,
   };
 }
