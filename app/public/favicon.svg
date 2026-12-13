@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="15" fill="#232a45"/>
+  <g transform="translate(32 33) scale(1.18) translate(-32 -33)">
+  <!-- cabeza -->
+  <path d="M14 30 15 9 28 19Q32 18 36 19L49 9 50 30Q53 47 32 52Q11 47 14 30Z" fill="#f0612a"/>
+  <path d="M17.5 14.5 18.5 23 24 19.5Z" fill="#ff8fb1"/>
+  <path d="M46.5 14.5 45.5 23 40 19.5Z" fill="#ff8fb1"/>
+  <!-- mancha oscura -->
+  <path d="M14 30 15 9 24 15Q17 20 17 31Z" fill="#232a45" opacity=".0"/>
+  <!-- ojos -->
+  <ellipse cx="24" cy="33" rx="7.2" ry="8" fill="#fde8d8"/>
+  <ellipse cx="40" cy="33" rx="7.2" ry="8" fill="#fde8d8"/>
+  <circle cx="26" cy="34" r="3.3" fill="#232a45"/>
+  <circle cx="42" cy="34" r="3.3" fill="#232a45"/>
+  <circle cx="27.1" cy="32.8" r="1.1" fill="#fff"/>
+  <circle cx="43.1" cy="32.8" r="1.1" fill="#fff"/>
+  <!-- nariz y boca -->
+  <path d="M29.5 43.5h5l-2.5 3z" fill="#ffb81c"/>
+  <path d="M28 49Q32 51.5 36 49" fill="none" stroke="#232a45" stroke-width="1.8" stroke-linecap="round"/>
+  </g>
+  <g fill="none" stroke="#ffb81c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M16 42H8V50"/><path d="M48 42H56V50"/>
+    <path d="M14 33H5V25"/><path d="M50 33H59V25"/>
+  </g>
+  <g fill="#ffb81c"><circle cx="8" cy="52" r="3"/><circle cx="56" cy="52" r="3"/><circle cx="5" cy="23" r="3"/><circle cx="59" cy="23" r="3"/></g>
+</svg>
