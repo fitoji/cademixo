@@ -71,3 +71,18 @@ maximizada 1366×768). Sirve para repetir la corrida sin volver a tropezar con l
   archivo no cambió. Registrar el SHA-256 de la copia en el índice de evidencia.
 - Nunca sobrescribir el fixture original: trabajar sobre copias y borrarlas al terminar (las de
   `app/test/fixtures` se borran; si un test recorre ese directorio, dejarlas contamina la suite).
+
+## Recuperación y repetición (2026-12-15)
+
+- Las copias `d1run-*.cad` de `app/test/fixtures` son untracked: pueden desaparecer sin dejar rastro
+  en git. Las originales canónicas viven en `docs/pruebas/cadesimu-d1/`; copiarlas de ahí y comparar
+  los SHA-256 de 16 caracteres con la tabla del README antes de medir. Borrar las copias al terminar.
+- Abrir CADe pasando el `.cad` como argumento de línea de comando muestra un diálogo espurio
+  «No se puede abrir el archivo» y puede dejar el documento con la vista en blanco (sólo el marco de
+  la hoja). Abrir siempre por **Archivo → Abrir…** y doble clic en la fila. Antes de clickear,
+  confirmar que haya tinta con un histograma: una captura sin símbolos no es evidencia.
+- Repetición del caso renombrado: PID 9968, ventana 1366×768,
+  `d1run-D0-control-renombrado.cad`, hash `3A8352E9BF7A4E6F`. Baseline estable: bobina rojo=7,
+  piloto verde=0. Con `F0` y `Q1` cerrados, `S_TEST` OFF → ON dio bobina rojo 7→87 y piloto verde
+  0→231; al volver a OFF, rojo 7 y verde 0. `-K_OTRO` sigue abierto durante el ON: el piloto cuelga
+  del mismo nodo que `S_TEST`, así que lo que discrimina es el **enclave**, no el encendido.

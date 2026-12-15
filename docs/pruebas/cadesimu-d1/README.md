@@ -170,6 +170,10 @@ Piloto `H_TEST`/`H3` encendido = relleno verde; apagado = blanco.
 está cerrado porque la lámpara cuelga del mismo nodo en paralelo que el selector; lo que discrimina es
 el enclave, no el encendido momentáneo.
 
+Repetición del 2026-12-15 sobre la misma copia (hash `3A8352E9BF7A4E6F`, medición por histograma):
+baseline bobina rojo=7 / piloto verde=0; al cerrar `S_TEST`, rojo 87 / verde 231; al abrirlo, rojo=7 /
+verde=0. Sin enclave, igual que en la corrida original.
+
 ### A/B aislados
 
 Sólo `D1-A.cad` y `D1-B.cad` abiertos (o `D1-B-renombrado.cad` en lugar de B). Se cerraron los demás
