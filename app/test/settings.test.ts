@@ -38,6 +38,7 @@ test('sin nada guardado valen los ajustes por defecto', () => {
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    gridShape: 'puntos',
     registroSimulacion: false,
     controlesFijados: false,
     controlesDetectados: false,
@@ -65,6 +66,7 @@ test('un objeto parcial completa cada campo con su default', () => {
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    gridShape: 'puntos',
     registroSimulacion: false,
     controlesFijados: false,
     controlesDetectados: false,
@@ -81,6 +83,7 @@ test('un objeto parcial completa cada campo con su default', () => {
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    gridShape: 'puntos',
     registroSimulacion: false,
     controlesFijados: false,
     controlesDetectados: false,
@@ -101,6 +104,7 @@ test('un valor desconocido cae sólo al default de su campo', () => {
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    gridShape: 'puntos',
     registroSimulacion: false,
     controlesFijados: false,
     controlesDetectados: false,
@@ -117,6 +121,7 @@ test('un valor desconocido cae sólo al default de su campo', () => {
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    gridShape: 'puntos',
     registroSimulacion: false,
     controlesFijados: false,
     controlesDetectados: false,
@@ -138,6 +143,7 @@ test('un tipo equivocado cae sólo al default de su campo', () => {
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    gridShape: 'puntos',
     registroSimulacion: false,
     controlesFijados: false,
     controlesDetectados: false,
@@ -164,6 +170,7 @@ test('serializar y volver a parsear devuelve los mismos ajustes', () => {
       sonidoMotor: true,
       cableHandling: 'actual',
       wireDraw: 'clics',
+      gridShape: 'puntos',
       registroSimulacion: false,
       controlesFijados: false,
       controlesDetectados: false,
@@ -180,6 +187,7 @@ test('serializar y volver a parsear devuelve los mismos ajustes', () => {
       sonidoMotor: false,
       cableHandling: 'actual',
       wireDraw: 'clics',
+      gridShape: 'puntos',
       registroSimulacion: false,
       controlesFijados: false,
       controlesDetectados: false,
@@ -200,6 +208,7 @@ test('serializar y volver a parsear devuelve los mismos ajustes', () => {
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    gridShape: 'puntos',
     registroSimulacion: false,
     controlesFijados: false,
     controlesDetectados: false,
@@ -216,6 +225,7 @@ test('serializar y volver a parsear devuelve los mismos ajustes', () => {
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    gridShape: 'puntos',
     registroSimulacion: false,
     controlesFijados: false,
     controlesDetectados: false,
@@ -253,6 +263,7 @@ test('una orientación inválida cae a horizontal sin tocar los otros campos', (
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    gridShape: 'puntos',
     registroSimulacion: false,
     controlesFijados: false,
     controlesDetectados: false,
@@ -373,6 +384,7 @@ test('sin storage el store arranca en los defaults y avisa sólo al cambiar', ()
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    gridShape: 'puntos',
     registroSimulacion: false,
     controlesFijados: false,
     controlesDetectados: false,
@@ -392,6 +404,7 @@ test('sin storage el store arranca en los defaults y avisa sólo al cambiar', ()
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    gridShape: 'puntos',
     registroSimulacion: false,
     controlesFijados: false,
     controlesDetectados: false,
@@ -442,6 +455,7 @@ test('setSettings persiste el objeto mezclado bajo la clave y no escribe si nada
       sonidoMotor: true,
       cableHandling: 'actual',
       wireDraw: 'clics',
+      gridShape: 'puntos',
       registroSimulacion: false,
       controlesFijados: false,
       controlesDetectados: false,
@@ -515,6 +529,7 @@ test('un localStorage viejo sin los sonidos sigue funcionando con los defaults',
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    gridShape: 'puntos',
     registroSimulacion: false,
     controlesFijados: false,
     controlesDetectados: false,
@@ -539,6 +554,7 @@ test('un valor que no es booleano cae sólo al default de su campo de sonido', (
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    gridShape: 'puntos',
     registroSimulacion: false,
     controlesFijados: false,
     controlesDetectados: false,
@@ -569,6 +585,7 @@ test('un localStorage sin el mute parsea con el sonido prendido', () => {
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    gridShape: 'puntos',
     registroSimulacion: false,
     controlesFijados: false,
     controlesDetectados: false,
@@ -594,6 +611,7 @@ test('un valor que no es booleano en el mute cae sólo al default de ese campo',
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    gridShape: 'puntos',
     registroSimulacion: false,
     controlesFijados: false,
     controlesDetectados: false,
@@ -619,6 +637,7 @@ test('un localStorage sin el zumbido del motor lo deja prendido', () => {
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    gridShape: 'puntos',
     registroSimulacion: false,
     controlesFijados: false,
     controlesDetectados: false,
@@ -644,6 +663,7 @@ test('un valor que no es booleano en el zumbido cae sólo al default de ese camp
     sonidoMotor: true,
     cableHandling: 'actual',
     wireDraw: 'clics',
+    gridShape: 'puntos',
     registroSimulacion: false,
     controlesFijados: false,
     controlesDetectados: false,
@@ -688,6 +708,26 @@ test('una forma de dibujar cables desconocida cae a dos clics sin tocar los dem�
   assert.deepEqual(parseSettings('{"wireDraw":"linea"}'), DEFAULT_SETTINGS);
   assert.deepEqual(parseSettings('{"wireDraw":3}'), DEFAULT_SETTINGS);
   assert.deepEqual(parseSettings('{"wireDraw":null,"pinSize":"grande"}'), {
+    ...DEFAULT_SETTINGS,
+    pinSize: 'grande',
+  });
+});
+
+// --- Dibujo de la grilla ----------------------------------------------------
+
+test('la grilla arranca en puntos y guarda la elección explícita', () => {
+  assert.equal(DEFAULT_SETTINGS.gridShape, 'puntos');
+  assert.equal(parseSettings(null).gridShape, 'puntos');
+  assert.equal(parseSettings('{"gridShape":"lineas"}').gridShape, 'lineas');
+  const saved = serializeSettings({ ...DEFAULT_SETTINGS, gridShape: 'lineas' });
+  assert.equal(JSON.parse(saved).gridShape, 'lineas');
+  assert.equal(parseSettings(saved).gridShape, 'lineas');
+});
+
+test('un dibujo de grilla desconocido cae a puntos sin tocar los demás campos', () => {
+  assert.deepEqual(parseSettings('{"gridShape":"dots"}'), DEFAULT_SETTINGS);
+  assert.deepEqual(parseSettings('{"gridShape":3}'), DEFAULT_SETTINGS);
+  assert.deepEqual(parseSettings('{"gridShape":null,"pinSize":"grande"}'), {
     ...DEFAULT_SETTINGS,
     pinSize: 'grande',
   });

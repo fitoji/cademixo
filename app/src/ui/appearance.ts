@@ -91,6 +91,17 @@ export function gridForStyle(style: StyleMode): boolean {
 }
 
 /**
+ * Dibujo de la malla: el clásico imita el punto de CADe_SIMU; los demás estilos
+ * conservan la cuadrícula de trazos. Es el default del estilo, que Configuración
+ * puede sobrescribir con una preferencia explícita.
+ */
+export type GridShape = 'lineas' | 'puntos';
+
+export function gridShapeForStyle(style: StyleMode): GridShape {
+  return STYLE_SETTINGS[style].gridShape;
+}
+
+/**
  * Aplica los dos ejes al documento. Se llama en el arranque (antes de pintar)
  * y en cada cambio; el `toggle` con un booleano es idempotente.
  */

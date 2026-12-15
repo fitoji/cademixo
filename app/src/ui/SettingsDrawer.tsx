@@ -28,6 +28,7 @@ import {
   type WireDraw,
   type WireWidth,
 } from './settings.ts';
+import type { GridShape } from './appearance.ts';
 import type { CableHandling } from '../editor/wiring/cable-move.ts';
 import type { LuaConfigRuntimeFactory } from '../config/lua-profile-workflow.ts';
 import { LuaProfileSettings, closeLuaEditor, type LuaEditorSession } from './LuaProfileSettings.tsx';
@@ -142,6 +143,30 @@ export function SettingsDrawer({
               </ToggleGroup>
               <FieldDescription className="font-mono text-[11px]">
                 Ancho de todos los conductores, incluidos los de tensión y los seleccionados.
+              </FieldDescription>
+            </Field>
+
+            <Field>
+              <FieldLabel>Grilla</FieldLabel>
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                size="sm"
+                value={settings.gridShape}
+                onValueChange={(value) => {
+                  if (value) setSettings({ gridShape: value as GridShape });
+                }}
+              >
+                <ToggleGroupItem value="puntos" aria-label="Grilla de puntos">
+                  Puntos
+                </ToggleGroupItem>
+                <ToggleGroupItem value="lineas" aria-label="Grilla de líneas">
+                  Líneas
+                </ToggleGroupItem>
+              </ToggleGroup>
+              <FieldDescription className="font-mono text-[11px]">
+                Puntos como CADe_SIMU o la cuadrícula de trazos. Cada tema entra con su opción;
+                si la cambiás acá, tu elección se conserva.
               </FieldDescription>
             </Field>
 

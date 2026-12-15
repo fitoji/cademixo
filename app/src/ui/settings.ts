@@ -23,6 +23,7 @@
 import { getBrowserConfig, subscribeConfigView } from '../config/browser.ts';
 import { legacySettings, SETTINGS_KEY } from '../config/preference-storage.ts';
 import { BASE_SETTINGS, type Style } from '../config/resolve.ts';
+import type { GridShape } from './appearance.ts';
 import type { CableHandling } from '../editor/wiring/cable-move.ts';
 
 export type PinSize = 'chico' | 'normal' | 'grande';
@@ -93,6 +94,8 @@ export type Settings = {
    * arrastrar con el botón apretado. Ausente o desconocido cae a `clics`.
    */
   wireDraw: WireDraw;
+  /** Dibujo de la malla del lienzo: puntos (CADe_SIMU) o líneas. */
+  gridShape: GridShape;
 };
 
 export const DEFAULT_SETTINGS: Settings = BASE_SETTINGS;
@@ -119,6 +122,7 @@ export function serializeSettings(settings: Settings): string {
     sonidoMotor: settings.sonidoMotor,
     cableHandling: settings.cableHandling,
     wireDraw: settings.wireDraw,
+    gridShape: settings.gridShape,
   });
 }
 

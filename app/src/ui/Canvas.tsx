@@ -34,6 +34,7 @@ import { getBindings, subscribeBindings } from './shortcut-bindings.ts';
 import type { PhaseTag } from '../sim/phase.ts';
 import { TitleBlockLayer } from './TitleBlockLayer.tsx';
 import { gridPattern } from './grid.ts';
+import type { GridShape } from './appearance.ts';
 import type { SheetLayout } from '../model/title-block-layout.ts';
 
 const nativeToolbarFocus = typeof HTMLElement !== 'undefined' && 'focusGroup' in HTMLElement.prototype;
@@ -50,6 +51,8 @@ interface Props {
   selection: Set<number>;
   rotation: Record<number, Rotation>;
   showGrid: boolean;
+  /** El clásico dibuja puntos; los demás estilos, trazos de cuadrícula. */
+  gridShape: GridShape;
   snap: boolean;
   placing: number | null;
   fitToken: number;
@@ -179,6 +182,7 @@ export function Canvas(props: Props): JSX.Element {
     selection,
     rotation,
     showGrid,
+    gridShape,
     snap,
     placing,
     fitToken,
@@ -1102,24 +1106,38 @@ export function Canvas(props: Props): JSX.Element {
         onContextMenu={onContextMenu}
       >
         <defs>
-          <pattern id="grid" width={grid.minor} height={grid.minor} patternUnits="userSpaceOnUse">
-            <path
-              className="grid-minor"
-              d={`M${grid.minor} 0H0V${grid.minor}`}
-              fill="none"
-              strokeWidth="1"
-              vectorEffect="non-scaling-stroke"
-            />
-          </pattern>
-          <pattern id="grid-major" width={grid.major} height={grid.major} patternUnits="userSpaceOnUse">
-            <path
-              className="grid-major"
-              d={`M${grid.major} 0H0V${grid.major}`}
-              fill="none"
-              strokeWidth="1"
-              vectorEffect="non-scaling-stroke"
-            />
-          </pattern>
+          {gridShape === 'puntos' ? (
+            <>
+              {/* Radio en unidades del plano: al escalar el grupo el punto mantiene su tamaño en pantalla. */}
+              <pattern id="grid" width={grid.minor} height={grid.minor} patternUnits="userSpaceOnUse">
+                <circle className="grid-dot-minor" cx={0} cy={0} r={0.65 / view.k} />
+              </pattern>
+              <pattern id="grid-major" width={grid.major} height={grid.major} patternUnits="userSpaceOnUse">
+                <circle className="grid-dot-major" cx={0} cy={0} r={0.9 / view.k} />
+              </pattern>
+            </>
+          ) : (
+            <>
+              <pattern id="grid" width={grid.minor} height={grid.minor} patternUnits="userSpaceOnUse">
+                <path
+                  className="grid-minor"
+                  d={`M${grid.minor} 0H0V${grid.minor}`}
+                  fill="none"
+                  strokeWidth="1"
+                  vectorEffect="non-scaling-stroke"
+                />
+              </pattern>
+              <pattern id="grid-major" width={grid.major} height={grid.major} patternUnits="userSpaceOnUse">
+                <path
+                  className="grid-major"
+                  d={`M${grid.major} 0H0V${grid.major}`}
+                  fill="none"
+                  strokeWidth="1"
+                  vectorEffect="non-scaling-stroke"
+                />
+              </pattern>
+            </>
+          )}
         </defs>
 
         <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>

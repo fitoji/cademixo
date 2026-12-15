@@ -444,6 +444,7 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
   const floatingChrome = styleMode !== 'clasico';
   const scope = useSyncExternalStore(subscribeScope, getScope, getScope);
   const settings = useSyncExternalStore(subscribeSettings, getSettings, getSettings);
+  const gridShape = settings.gridShape;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [projectSettingsOpen, setProjectSettingsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -2325,6 +2326,7 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
                   selection={selection}
                   rotation={state.rotation}
                   showGrid={showGrid}
+                  gridShape={gridShape}
                   snap={snap}
                   placing={placing}
                   fitToken={fitToken}

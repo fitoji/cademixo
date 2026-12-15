@@ -57,6 +57,15 @@
   stroke: var(--grid-major);
 }
 
+/* Grilla de puntos del clásico: la misma tinta que la cuadrícula, sin trazos. */
+.grid-dot-minor {
+  fill: var(--grid-minor);
+}
+
+.grid-dot-major {
+  fill: var(--grid-major);
+}
+
 /* Cajetín dibujado sobre la hoja. Comparte la tinta del dibujo: en el estilo
    clásico se lee como parte del plano, y en el moderno sigue el mismo token. */
 .title-block {

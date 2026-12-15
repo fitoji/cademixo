@@ -26,7 +26,8 @@
         "silenciado": { "type": "boolean" },
         "sonidoMotor": { "type": "boolean" },
         "cableHandling": { "enum": ["actual", "ortogonal", "rejilla"] },
-        "wireDraw": { "enum": ["clics", "arrastre"] }
+        "wireDraw": { "enum": ["clics", "arrastre"] },
+        "gridShape": { "enum": ["lineas", "puntos"] }
       }
     },
     "shortcuts": {

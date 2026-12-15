@@ -9,6 +9,7 @@ import {
   MODE_KEY,
   STYLE_KEY,
   gridForStyle,
+  gridShapeForStyle,
   panelesForStyle,
   wireWidthForStyle,
   parseMode,
@@ -89,6 +90,13 @@ test('cada estilo entra con su grilla: sólo Clara la trae apagada', () => {
   assert.equal(gridForStyle('clasico'), true);
   assert.equal(gridForStyle('moderno'), true);
   assert.equal(gridForStyle('neon'), true);
+});
+
+test('sólo el clásico dibuja la grilla con puntos, como CADe_SIMU', () => {
+  assert.equal(gridShapeForStyle('clasico'), 'puntos');
+  assert.equal(gridShapeForStyle('moderno'), 'lineas');
+  assert.equal(gridShapeForStyle('neon'), 'lineas');
+  assert.equal(gridShapeForStyle('clara'), 'lineas');
 });
 
 test('cada estilo carga la paleta en su orientación natural', () => {

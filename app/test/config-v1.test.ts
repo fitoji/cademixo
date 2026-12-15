@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import defaults from '../../contracts/config-defaults.json' with { type: 'json' };
 import cases from '../../contracts/fixtures/config-v1/cases.json' with { type: 'json' };
 import { validateConfigV1, type ConfigPatch } from '../src/config/validate.ts';
-import { panelesForStyle, wireWidthForStyle, type StyleMode } from '../src/ui/appearance.ts';
+import { gridShapeForStyle, panelesForStyle, wireWidthForStyle, type StyleMode } from '../src/ui/appearance.ts';
 import { DEFAULT_SETTINGS, type Settings } from '../src/ui/settings.ts';
 import { BINDING_IDS, DEFAULT_BINDINGS, type Bindings } from '../src/ui/shortcut-bindings.ts';
 
@@ -31,6 +31,7 @@ test('portable defaults match the application catalogs and all four style defaul
     styleSettings: Object.fromEntries(styles.map((style) => [style, {
       paneles: panelesForStyle(style),
       wireWidth: wireWidthForStyle(style),
+      gridShape: gridShapeForStyle(style),
     }])),
   });
 

@@ -7,6 +7,7 @@ type SettingEnums = {
   paneles: 'horizontal' | 'vertical';
   cableHandling: 'actual' | 'ortogonal' | 'rejilla';
   wireDraw: 'clics' | 'arrastre';
+  gridShape: 'lineas' | 'puntos';
 };
 type SettingsPatch = Readonly<Partial<{
   [K in keyof typeof fields.settings.properties]: K extends keyof SettingEnums ? SettingEnums[K] : boolean;

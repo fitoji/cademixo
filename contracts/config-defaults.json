@@ -14,7 +14,8 @@
     "silenciado": false,
     "sonidoMotor": true,
     "cableHandling": "actual",
-    "wireDraw": "clics"
+    "wireDraw": "clics",
+    "gridShape": "puntos"
   },
   "shortcuts": {
     "save": "mod+s",
@@ -31,9 +32,9 @@
     "simulate": "space"
   },
   "styleSettings": {
-    "clasico": { "paneles": "horizontal", "wireWidth": "fino" },
-    "moderno": { "paneles": "vertical", "wireWidth": "normal" },
-    "neon": { "paneles": "vertical", "wireWidth": "grueso" },
-    "clara": { "paneles": "vertical", "wireWidth": "normal" }
+    "clasico": { "paneles": "horizontal", "wireWidth": "fino", "gridShape": "puntos" },
+    "moderno": { "paneles": "vertical", "wireWidth": "normal", "gridShape": "lineas" },
+    "neon": { "paneles": "vertical", "wireWidth": "grueso", "gridShape": "lineas" },
+    "clara": { "paneles": "vertical", "wireWidth": "normal", "gridShape": "lineas" }
   }
 }

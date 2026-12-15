@@ -27,7 +27,7 @@ export type Resolution =
 // JSON imports widen the enum values. Config v1's conformance tests validate
 // these shared, checked-in defaults against the same schema.
 export const BASE_SETTINGS = Object.freeze(defaults.settings) as EffectiveSettings;
-export const STYLE_SETTINGS = defaults.styleSettings as Readonly<Record<Style, Pick<EffectiveSettings, 'paneles' | 'wireWidth'>>>;
+export const STYLE_SETTINGS = defaults.styleSettings as Readonly<Record<Style, Pick<EffectiveSettings, 'paneles' | 'wireWidth' | 'gridShape'>>>;
 
 function defaultOrigins<T extends object>(values: T): Origins<T> {
   return Object.fromEntries(Object.keys(values).map((key) => [key, 'default'])) as Origins<T>;

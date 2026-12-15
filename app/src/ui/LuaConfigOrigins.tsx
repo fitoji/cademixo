@@ -9,6 +9,7 @@ const settingLabels: Readonly<Record<keyof EffectiveSettings, string>> = {
   pinSize: 'Tamaño de bornes',
   wireWidth: 'Grosor de cables',
   wireDraw: 'Trazado de cables',
+  gridShape: 'Grilla',
   paneles: 'Paneles de componentes',
   cableHandling: 'Manejo de cables',
   autoCierre: 'Auto cierre',
