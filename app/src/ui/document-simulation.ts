@@ -41,7 +41,7 @@ import type {
   SimulationResult,
 } from '../engine/index.ts';
 import { isMaintainedSwitch, specOf, startsOpen } from '../model/component-spec.ts';
-import { apparatusKey } from '../model/project.ts';
+import { apparatusKey, timerDelayMs } from '../model/project.ts';
 import type { CadeRecordModel } from '../model/project.ts';
 import type { Network } from '../editor/network.ts';
 import type { DocumentId } from './open-documents.ts';
@@ -671,17 +671,26 @@ export function timerPlanOf(run: DocumentRun, delayMs: number = TIMER_DELAY_MS):
   const snapshot = run.snapshot;
   if (snapshot === null) return { timers, timerReady };
   const latched = new Set(run.latched);
+  // La temporización guardada en la cabecera de la bobina (escala + valor en
+  // CADe) manda sobre el retardo histórico de 1 s. Se indexa por aparato, la
+  // misma clave que comparten la bobina T1 y su contacto 7007 T1.
+  const delays = new Map<string, number>();
+  for (const rec of run.records) {
+    const delay = timerDelayMs(rec.timerSetting);
+    if (delay !== null) delays.set(apparatusKey(rec), delay);
+  }
   for (const part of new Set(snapshot.devices.filter((d) => d.timer).map((d) => d.part))) {
+    const partDelay = delays.get(part) ?? delayMs;
     if (latched.has(part)) {
       const since = run.timerStarts[part];
       timers[part] = {
-        onReady: since !== undefined && run.tick - since >= delayMs,
+        onReady: since !== undefined && run.tick - since >= partDelay,
         offReady: false,
       };
     } else {
       const since = run.timerDeStarts[part];
       const elapsed = since === undefined ? 0 : run.tick - since;
-      timers[part] = { onReady: false, offReady: elapsed < delayMs };
+      timers[part] = { onReady: false, offReady: elapsed < partDelay };
     }
   }
   for (const device of snapshot.devices) {

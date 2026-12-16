@@ -30,6 +30,9 @@ import {
   withGeometry,
   withId,
   withLampColor,
+  withFunctionLabel,
+  withFunctionVisible,
+  withTimerSetting,
   withPinName,
   withPinLabelsVisible,
   withPinVisible,
@@ -37,6 +40,7 @@ import {
   withWirePoints,
   wirePoints,
   type LampColor,
+  type TimerSetting,
   boundsOf,
   GEOMETRY,
   type CadeRecordModel,
@@ -864,6 +868,21 @@ export function setLampColor(state: EditorState, id: number, color: LampColor): 
   if (raw === entry.rec.raw) return state;
   const edits = new Map([[entry.index, raw]]);
   return commit(state, serializeWith(project, edits));
+}
+
+/** Escribe la temporización (escala y valor) de una bobina 9004-9007. */
+export function setTimerSetting(state: EditorState, id: number, setting: TimerSetting): EditorState {
+  return editComponent(state, id, (rec) => withTimerSetting(rec, setting));
+}
+
+/** Edita el texto del campo «Función» de la cabecera. */
+export function setFunctionLabel(state: EditorState, id: number, value: string): EditorState {
+  return editComponent(state, id, (rec) => withFunctionLabel(rec, value));
+}
+
+/** Muestra u oculta el campo «Función» (geometría[20]). */
+export function setFunctionVisible(state: EditorState, id: number, visible: boolean): EditorState {
+  return editComponent(state, id, (rec) => withFunctionVisible(rec, visible));
 }
 
 // --- cables (fase 3) ---------------------------------------------------------

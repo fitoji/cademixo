@@ -20,7 +20,7 @@
 
 import { parse } from '../format/cade.ts';
 import type { CadeDocument, CadeRecord } from '../format/cade.ts';
-import { hasColorSlot } from './component-spec.ts';
+import { hasColorSlot, hasTimerSlot } from './component-spec.ts';
 import { transformFromSlot, transformBox, isIdentity, IDENTITY, type Transform } from './transform.ts';
 import { CATALOG } from '../symbols/catalog.ts';
 import { symbolFor } from '../symbols/library.ts';
@@ -58,6 +58,44 @@ export const LAMP_COLORS = ['verde', 'rojo', 'amarillo', 'azul', 'gris'] as cons
 
 export type LampColor = 0 | 1 | 2 | 3 | 4;
 
+/**
+ * Escala de temporización de una bobina 9004-9007, tal como la guarda CADe.
+ *
+ * El token numérico de la cabecera no es el multiplicador directo: el índice
+ * `0` es x1 s, `1` es x10 s, `2` es x60 s y `3` es x0,1 s. Lo verificó la
+ * prueba en CADe_SIMU V4 sobre `CADESIMU3.cad`: el diálogo mostraba x1 s con
+ * `0#10` y al elegir x10 s / x60 s / x0,1 s el archivo pasó a `1#10`, `2#10`
+ * y `3#10` respectivamente.
+ */
+export type TimerScale = 0 | 1 | 2 | 3;
+
+export interface TimerSetting {
+  scale: TimerScale;
+  /** valor mostrado en el diálogo de CADe (10 = diez unidades de la escala) */
+  value: number;
+}
+
+export const TIMER_SCALE_MS: Readonly<Record<TimerScale, number>> = {
+  0: 1000,
+  1: 10000,
+  2: 60000,
+  3: 100,
+};
+
+/** Opciones en el mismo orden que el diálogo «Temporizadores» de CADe_SIMU. */
+export const TIMER_SCALES: ReadonlyArray<{ scale: TimerScale; label: string }> = [
+  { scale: 3, label: 'x 0,1 Seg' },
+  { scale: 0, label: 'x 1 Seg' },
+  { scale: 1, label: 'x 10 Seg' },
+  { scale: 2, label: 'x 60 Seg' },
+];
+
+/** Retardo total en milisegundos de una temporización guardada. */
+export function timerDelayMs(setting: TimerSetting | null | undefined): number | null {
+  if (!setting) return null;
+  return setting.value * TIMER_SCALE_MS[setting.scale];
+}
+
 export interface CadeRecordModel {
   id: number;
   code: number;
@@ -85,6 +123,17 @@ export interface CadeRecordModel {
    * rango: preferimos no pintar antes que inventar un color.
    */
   lampColor: LampColor | null;
+  /** Texto del campo «Función» de la cabecera (CADe lo guarda tras el nombre). */
+  functionLabel?: string;
+  /** El layout estándar tiene campo Función; el extendido usa ese slot como borne. */
+  functionField?: boolean;
+  /** Visibilidad del campo «Función» (geometría[20]). */
+  functionVisible?: boolean;
+  /**
+   * Temporización guardada de una bobina 9004-9007 (`hasTimerSlot`). `null`
+   * cuando el registro no trae los dos tokens de escala y valor.
+   */
+  timerSetting?: TimerSetting | null;
   /**
    * Orientación guardada en el registro (`geometry[17]`), ya interpretada.
    * Se deriva del texto en `modelOfRecord`: nunca es un valor inventado por la
@@ -181,16 +230,35 @@ interface HeaderSlot {
   token: string;
 }
 
+interface HeaderTimer {
+  scaleField: number;
+  valueField: number;
+  setting: TimerSetting;
+}
+
 /**
  * Tokens de la cabecera con su posición exacta en el raw. Lo comparten el
  * parser y `withPinName`: si el renombre calculase el índice por su cuenta,
  * el slot de color de las lámparas (justo después de los bornes) corría todo
  * el listado al reparsear.
+ *
+ * El campo 2 es el texto de «Función» en CADe_SIMU (entre el designador y el
+ * primer borne): no es un borne aunque venga cargado. Los dos tokens numéricos
+ * finales de las bobinas 9004-9007 son escala y valor de temporización, no
+ * bornes. El slot de color de las lámparas vive en el mismo hueco de cabecera.
  */
 function headerSlots(
   raw: string,
   code: number,
-): { slots: HeaderSlot[]; geoIdx: number; fields: string[]; color: LampColor | null } {
+): {
+  slots: HeaderSlot[];
+  geoIdx: number;
+  fields: string[];
+  color: LampColor | null;
+  timer: HeaderTimer | null;
+  functionLabel: string;
+  extended: boolean;
+} {
   const fields = raw.split('#');
   let geoIdx = -1;
   for (let i = 1; i < fields.length; i++) {
@@ -200,9 +268,17 @@ function headerSlots(
     }
   }
   const slots: HeaderSlot[] = [];
-  if (geoIdx === -1) return { slots, geoIdx, fields, color: null };
+  if (geoIdx === -1) {
+    return { slots, geoIdx, fields, color: null, timer: null, functionLabel: '', extended: false };
+  }
 
-  for (let i = 2; i <= geoIdx; i++) {
+  // El layout extendido (11 textos, p. ej. 10500..10550) pega el último texto
+  // al primer número de la geometría y no tiene campo Función: su texto en [2]
+  // es el primer borne. En el layout estándar [2] es Función y no es un borne.
+  const extended = fields[geoIdx]!.indexOf('*') > 0;
+  const functionLabel = extended ? '' : (fields[2] ?? '');
+  // [0] cabecera, [1] designador, [2] Función (sólo layout estándar).
+  for (let i = extended ? 2 : 3; i <= geoIdx; i++) {
     const field = fields[i];
     const star = field.indexOf('*');
     const token = i === geoIdx && star !== -1 ? field.slice(0, star) : field;
@@ -220,7 +296,22 @@ function headerSlots(
       }
     }
   }
-  return { slots, geoIdx, fields, color };
+
+  let timer: HeaderTimer | null = null;
+  if (hasTimerSlot(code) && slots.length >= 2) {
+    const scaleSlot = slots.at(-2)!;
+    const valueSlot = slots.at(-1)!;
+    if (/^\d+$/.test(scaleSlot.token) && /^\d+$/.test(valueSlot.token)) {
+      const scale = Number(scaleSlot.token);
+      const value = Number(valueSlot.token);
+      if (scale >= 0 && scale <= 3 && Number.isFinite(value)) {
+        timer = { scaleField: scaleSlot.field, valueField: valueSlot.field, setting: { scale: scale as TimerScale, value } };
+        slots.pop();
+        slots.pop();
+      }
+    }
+  }
+  return { slots, geoIdx, fields, color, timer, functionLabel, extended };
 }
 
 /** Devuelve el raw con el borne `index` renombrado; otros índices son no-op. */
@@ -295,12 +386,15 @@ export function modelOfRecord(rec: CadeRecord, sheet = 0): CadeRecordModel {
   // extendido (11 textos, p. ej. 1052/10500..10550) el último texto queda
   // pegado al primer número: `...#EV1*1*1*...`. `headerSlots` busca el primer
   // '*' dentro del campo, no solo al inicio.
-  const { slots, geoIdx, fields: headerFields, color } = headerSlots(rec.raw, rec.code);
+  const { slots, geoIdx, fields: headerFields, color, timer, functionLabel, extended } = headerSlots(rec.raw, rec.code);
+  base.functionLabel = functionLabel;
+  base.functionField = !extended;
   if (geoIdx === -1) return base;
 
   // El slot de color de las lámparas no es un borne: si se cuenta como tal, el
   // editor dibuja un pin fantasma al lado de X1 y X2.
   base.lampColor = color;
+  base.timerSetting = timer?.setting ?? null;
   base.pins = slots.map((slot) => slot.token);
   base.geometry = splitNumbers(headerFields[geoIdx].slice(headerFields[geoIdx].indexOf('*')));
   // Los flags de visibilidad viven al principio de la geometría. Un registro
@@ -308,6 +402,7 @@ export function modelOfRecord(rec: CadeRecord, sheet = 0): CadeRecordModel {
   // el valor con el que CADe guarda un componente recién insertado.
   base.pinVisible = base.pins.map((_, i) => base.geometry[i] !== 0);
   base.pinLabelsVisible = base.geometry[19] !== 0;
+  base.functionVisible = base.geometry[20] !== 0;
   // La orientación se lee del slot 17; si el bloque no llega hasta ahí, el
   // registro no declara transformación y se dibuja como vino (S7).
   const slot = base.geometry[rec.code === 10501 ? 18 : GEOMETRY.transform];
@@ -455,7 +550,7 @@ export function withLampColor(rec: CadeRecordModel, color: LampColor): string {
   // las lámparas no lo usan y no hay forma segura de ubicar el token.
   if (fields[idx]!.indexOf('*') > 0) return rec.raw;
   let last = -1;
-  for (let i = 2; i < idx; i++) if (fields[i] !== '') last = i;
+  for (let i = 3; i < idx; i++) if (fields[i] !== '') last = i;
   if (last === -1) return rec.raw;
   // Sólo se reemplaza el token que el parser ya reconoció como color: un
   // último token numérico fuera de rango es un borne (97/98 de la paleta).
@@ -466,6 +561,65 @@ export function withLampColor(rec: CadeRecordModel, color: LampColor): string {
     while (pos < idx && fields[pos] !== '') pos++;
     if (pos < idx) fields[pos] = String(color);
     else fields.splice(idx, 0, String(color));
+  }
+  return fields.join('#');
+}
+
+/** Texto del campo «Función» de la cabecera (campo 2, sólo layout estándar). */
+export function withFunctionLabel(rec: CadeRecordModel, value: string): string {
+  if (rec.kind !== 'component' || rec.functionField === false) return rec.raw;
+  const fields = rec.raw.split('#');
+  if (fields.length < 3 || fields[2] === value) return rec.raw;
+  fields[2] = value;
+  return fields.join('#');
+}
+
+/** Muestra u oculta el campo «Función» (geometría[20] en CADe). */
+export function withFunctionVisible(rec: CadeRecordModel, visible: boolean): string {
+  if (rec.kind !== 'component' || rec.functionField === false || rec.geometry.length <= 20) return rec.raw;
+  const next = visible ? 1 : 0;
+  if (rec.geometry[20] === next) return rec.raw;
+  const geometry = [...rec.geometry];
+  geometry[20] = next;
+  return withGeometry(rec, geometry);
+}
+
+/**
+ * Escribe la escala y el valor de temporización de una bobina 9004-9007.
+ *
+ * CADe_SIMU guarda los dos tokens numéricos después de los bornes, antes de la
+ * geometría: `#A1#A2#<escala>#<valor>####*...`. Si el registro todavía no los
+ * trae (bobina sintetizada desde la paleta), se escriben en los dos primeros
+ * huecos libres tras los bornes, sin mover los bornes ni la geometría.
+ */
+export function withTimerSetting(rec: CadeRecordModel, setting: TimerSetting): string {
+  if (rec.kind !== 'component' || !hasTimerSlot(rec.code)) return rec.raw;
+  if (![0, 1, 2, 3].includes(setting.scale)) return rec.raw;
+  if (!Number.isFinite(setting.value) || setting.value < 0) return rec.raw;
+  const idx = geometryFieldIndex(rec.raw);
+  if (idx === -1) return rec.raw;
+  const fields = rec.raw.split('#');
+  // En el layout extendido la geometría viene pegada a un texto; no hay hueco
+  // seguro para insertar los tokens.
+  if (fields[idx]!.indexOf('*') > 0) return rec.raw;
+
+  const scaleToken = String(setting.scale);
+  const valueToken = String(setting.value);
+  const { timer } = headerSlots(rec.raw, rec.code);
+  if (timer) {
+    if (fields[timer.scaleField] === scaleToken && fields[timer.valueField] === valueToken) return rec.raw;
+    fields[timer.scaleField] = scaleToken;
+    fields[timer.valueField] = valueToken;
+    return fields.join('#');
+  }
+
+  let pos = 3 + rec.pins.length;
+  while (pos + 1 < idx && (fields[pos] !== '' || fields[pos + 1] !== '')) pos++;
+  if (pos + 1 < idx) {
+    fields[pos] = scaleToken;
+    fields[pos + 1] = valueToken;
+  } else {
+    fields.splice(idx, 0, scaleToken, valueToken);
   }
   return fields.join('#');
 }

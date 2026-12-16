@@ -19,6 +19,7 @@
  * escribió; lo único nuevo son código, designador, bornes y posición.
  */
 import { GEOMETRY } from '../model/project.ts';
+import { hasTimerSlot } from '../model/component-spec.ts';
 import { catalogFor } from './catalog.ts';
 import { symbolFor, type SymbolDef } from './library.ts';
 import { TEMPLATES } from './templates.ts';
@@ -99,6 +100,16 @@ export function synthesize(
   slots[0] = `*0*${sym.code}`;
   if (designator !== '') slots[1] = designator;
   for (let i = 0; i < PIN_SLOTS; i++) slots[FIRST_PIN_SLOT + i] = pins[i] ?? '';
+  // Las bobinas 9004-9007 llevan escala y valor de temporización en los dos
+  // campos que siguen a los bornes. El default observado en CADe (CADESIMU3)
+  // es `0#10`: escala x1 s y diez unidades.
+  if (hasTimerSlot(sym.code)) {
+    const settingAt = FIRST_PIN_SLOT + pins.length;
+    if (settingAt + 1 < FIRST_PIN_SLOT + PIN_SLOTS) {
+      slots[settingAt] = '0';
+      slots[settingAt + 1] = '10';
+    }
+  }
 
   for (let i = 0; i < FLAG_SLOTS; i++) geometry[i] = i < pins.length ? 1 : 0;
   geometry[GEOMETRY.offsetX] = Math.round((geometry[GEOMETRY.offsetX]! * size.w) / baseW);

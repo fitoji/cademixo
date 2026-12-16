@@ -13,9 +13,9 @@ import {
   TriangleAlertIcon,
   XIcon,
 } from 'lucide-react';
-import { GEOMETRY, boxOf, wirePoints, LAMP_COLORS, type CadeRecordModel, type LampColor } from '../model/project.ts';
+import { GEOMETRY, boxOf, wirePoints, LAMP_COLORS, TIMER_SCALES, timerDelayMs, type CadeRecordModel, type LampColor, type TimerSetting } from '../model/project.ts';
 import { isIdentity, type Transform } from '../model/transform.ts';
-import { hasColorSlot } from '../model/component-spec.ts';
+import { hasColorSlot, hasTimerSlot } from '../model/component-spec.ts';
 import { isApplePlatform, useShortcutHint } from './shortcuts.ts';
 import { keyEventToKeys } from './shortcut-bindings.ts';
 import { resolveSymbol } from '../symbols/library.ts';
@@ -61,6 +61,9 @@ interface Props {
   onPinVisible: (id: number, index: number, visible: boolean) => void;
   onPinLabelsVisible: (id: number, visible: boolean) => void;
   onLampColor: (id: number, color: LampColor) => void;
+  onFunctionLabel: (id: number, value: string) => void;
+  onFunctionVisible: (id: number, visible: boolean) => void;
+  onTimerSetting: (id: number, setting: TimerSetting) => void;
   onRotate: () => void;
   onDelete: () => void;
   onCableNumber: (ids: number[], value: number) => void;
@@ -489,6 +492,9 @@ function Single({
   onPinVisible,
   onPinLabelsVisible,
   onLampColor,
+  onFunctionLabel,
+  onFunctionVisible,
+  onTimerSetting,
   onRotate,
   onDelete,
   onCableNumber,
@@ -510,6 +516,8 @@ function Single({
   connections: JSX.Element | null;
 }): JSX.Element {
   const [draft, setDraft] = useState(rec.designator);
+  const [functionDraft, setFunctionDraft] = useState(rec.functionLabel ?? '');
+  const [timerDraft, setTimerDraft] = useState(String(rec.timerSetting?.value ?? 10));
   const [cableDraft, setCableDraft] = useState(String(cableNumberOf(rec)));
   const [pinDrafts, setPinDrafts] = useState(rec.pins);
   const [capturingShortcut, setCapturingShortcut] = useState(false);
@@ -537,6 +545,8 @@ function Single({
     setShortcutStatus('');
   };
   useEffect(() => setDraft(rec.designator), [rec.designator]);
+  useEffect(() => setFunctionDraft(rec.functionLabel ?? ''), [rec.raw]);
+  useEffect(() => setTimerDraft(String(rec.timerSetting?.value ?? 10)), [rec.raw]);
   useEffect(() => setCableDraft(String(cableNumberOf(rec))), [rec.raw]);
   useEffect(() => setPinDrafts(rec.pins), [rec.raw]);
   useEffect(() => {
@@ -684,6 +694,111 @@ function Single({
               </p>
             )}
           </Field>
+
+          {rec.functionField !== false && (
+          <Field className="gap-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <FieldLabel htmlFor="function-label" className="text-[10px] tracking-[0.6px] text-muted-foreground uppercase">
+                Función
+              </FieldLabel>
+              <Checkbox
+                checked={rec.functionVisible ?? false}
+                disabled={readOnly}
+                onCheckedChange={(checked) => onFunctionVisible(rec.id, checked === true)}
+                aria-label="Mostrar función"
+                title="Mostrar función"
+              />
+            </div>
+            <Input
+              id="function-label"
+              className="h-7 min-w-0 font-mono text-xs"
+              disabled={readOnly}
+              value={functionDraft}
+              onChange={(e) => setFunctionDraft(e.target.value)}
+              onBlur={() => {
+                if (functionDraft !== (rec.functionLabel ?? '')) onFunctionLabel(rec.id, functionDraft);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+              }}
+            />
+          </Field>
+          )}
+
+          {hasTimerSlot(rec.code) && (() => {
+            const current = rec.timerSetting ?? { scale: 0 as const, value: 10 };
+            const delay = timerDelayMs(rec.timerSetting);
+            const commitValue = (): void => {
+              const value = Number(timerDraft);
+              if (!Number.isFinite(value) || value < 0 || !Number.isInteger(value)) {
+                setTimerDraft(String(current.value));
+                return;
+              }
+              if (value !== current.value) onTimerSetting(rec.id, { scale: current.scale, value });
+              else if (rec.timerSetting === null) onTimerSetting(rec.id, { scale: current.scale, value });
+            };
+            const pickScale = (scale: TimerSetting['scale']): void => {
+              const value = Number(timerDraft);
+              const safe = Number.isFinite(value) && value >= 0 && Number.isInteger(value) ? value : current.value;
+              onTimerSetting(rec.id, { scale, value: safe });
+            };
+            return (
+              <Field className="gap-1.5">
+                <FieldLabel className="text-[10px] tracking-[0.6px] text-muted-foreground uppercase">
+                  Temporización
+                </FieldLabel>
+                <div className="flex items-start gap-3">
+                  <Input
+                    aria-label="Tiempo de temporización"
+                    type="number"
+                    min={0}
+                    step={1}
+                    className="h-7 w-16 font-mono text-xs"
+                    disabled={readOnly}
+                    value={timerDraft}
+                    onChange={(e) => setTimerDraft(e.target.value)}
+                    onBlur={commitValue}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                    }}
+                  />
+                  <div role="radiogroup" aria-label="Escala de temporización" className="flex flex-col gap-1">
+                    {TIMER_SCALES.map(({ scale, label }) => {
+                      const active = current.scale === scale;
+                      return (
+                        <button
+                          key={scale}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          disabled={readOnly}
+                          onClick={() => pickScale(scale)}
+                          className={cn(
+                            'flex items-center gap-1.5 text-left text-xs transition-colors disabled:opacity-50',
+                            active ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
+                          )}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              'grid size-3 shrink-0 place-items-center rounded-full border',
+                              active ? 'border-foreground' : 'border-muted-foreground/60',
+                            )}
+                          >
+                            {active && <span className="size-1.5 rounded-full bg-foreground" />}
+                          </span>
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                {delay !== null && (
+                  <p className="text-[10px] text-muted-foreground">Retardo: {delay / 1000} s</p>
+                )}
+              </Field>
+            );
+          })()}
 
           {hasColorSlot(rec.code) && (
             <Field className="gap-1.5">

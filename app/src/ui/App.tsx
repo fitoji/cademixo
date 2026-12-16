@@ -17,6 +17,9 @@ import {
   setPinVisible,
   setPinLabelsVisible,
   setLampColor,
+  setFunctionLabel,
+  setFunctionVisible,
+  setTimerSetting,
   setCableNumber,
   insertVertex,
   deleteVertex,
@@ -2469,6 +2472,9 @@ export function App({ executor, managed, createLuaRuntime }: AppProps = {}): JSX
             onPinVisible={(id, index, visible) => setState(setPinVisible(state, id, index, visible))}
             onPinLabelsVisible={(id, visible) => setState(setPinLabelsVisible(state, id, visible))}
             onLampColor={(id, color) => setState(setLampColor(state, id, color))}
+            onFunctionLabel={(id, value) => setState(setFunctionLabel(state, id, value))}
+            onFunctionVisible={(id, visible) => setState(setFunctionVisible(state, id, visible))}
+            onTimerSetting={(id, setting) => setState(setTimerSetting(state, id, setting))}
             onRotate={() => orientSelection('rotate-right')}
             onDelete={() => setState(deleteSelection(state))}
             onCableNumber={(ids, n) => setState(setCableNumber(state, ids, n))}

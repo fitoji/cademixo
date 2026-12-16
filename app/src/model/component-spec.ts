@@ -291,6 +291,20 @@ export function hasColorSlot(code: number): boolean {
   return specOf(code).colorSlot ?? false;
 }
 
+/**
+ * Bobina temporizada con temporización guardada en la cabecera (9004-9007).
+ *
+ * CADe_SIMU escribe dos tokens numéricos después de los bornes: el índice de
+ * escala (`0` x1 s, `1` x10 s, `2` x60 s, `3` x0,1 s) y el valor. Verificado
+ * abriendo y guardando `CADESIMU3.cad` en CADe_SIMU V4: cambiar la escala en el
+ * diálogo «Temporizadores» cambia sólo el primer token (`0` -> `1` -> `2` ->
+ * `3`) y el valor edita el segundo (`10`).
+ */
+export function hasTimerSlot(code: number): boolean {
+  const spec = specOf(code);
+  return spec.kind === 'coil' && spec.timer !== undefined;
+}
+
 /** Protecciones que el usuario puede abrir/disparar en simulación. */
 export function isProtection(code: number): boolean {
   return specOf(code).protection;

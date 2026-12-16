@@ -100,27 +100,35 @@ function pairPins(count: number): [number, number][] {
   return pairs;
 }
 
-/** Rótulos de un conmutado de tres bornes: común, NC y NO (IEC 60617). */
-const THROW_PINS = ['11', '12', '14'] as const;
-
 /**
  * Índices del común y de los dos tiros de un aparato de tres bornes.
  *
  * Los índices son POSICIONES en la lista de rótulos, y el resto del motor los
  * usa como índices de `attachPoints`: la app asume que el orden del archivo
  * coincide con el orden geométrico (de arriba abajo y de izquierda a derecha),
- * igual que `Canvas` al rotular los bornes con `rec.pins[i]`. En el dibujo
- * medido (`11` arriba, `12` a la izquierda, `14` a la derecha) eso da 0, 1 y 2,
- * con el común primero. Un plano con los rótulos en otro orden no se remapea:
- * la limitación es del motor, no de esta función.
+ * igual que `Canvas` al rotular los bornes con `rec.pins[i]`.
+ *
+ * La numeración de un conmutado es `n`, `n+1` (NC) y `n+3` (NO): `11/12/14`
+ * es el bloque auxiliar clásico y `55/56/58` el del contacto temporizado
+ * (`CADESIMU3.cad`, 7007 T1). El común es el que tiene a sus dos tiros, así
+ * que no hace falta enumerar familias: cualquier trío con esa forma se
+ * reconoce. Un plano con los rótulos en otro orden no se remapea: la
+ * limitación es del motor, no de esta función.
  */
 function throwIndices(pinNames: readonly string[]): { common: number; nc: number; no: number } | null {
   if (pinNames.length !== 3) return null;
-  if (!THROW_PINS.every((pin) => pinNames.includes(pin))) return null;
-  return { common: pinNames.indexOf('11'), nc: pinNames.indexOf('12'), no: pinNames.indexOf('14') };
+  const values = pinNames.map((pin) => (/^\d+$/.test(pin) ? Number(pin) : Number.NaN));
+  if (values.some((value) => !Number.isFinite(value))) return null;
+  for (let i = 0; i < values.length; i++) {
+    const common = values[i]!;
+    const nc = values.indexOf(common + 1);
+    const no = values.indexOf(common + 3);
+    if (nc !== -1 && no !== -1 && nc !== i && no !== i) return { common: i, nc, no };
+  }
+  return null;
 }
 
-/** Aparato de tres bornes con común y dos tiros (`11`/`12`/`14`). */
+/** Aparato de tres bornes con común y dos tiros (`11/12/14`, `55/56/58`…). */
 export function isTwoThrow(pinNames: readonly string[]): boolean {
   return throwIndices(pinNames) !== null;
 }

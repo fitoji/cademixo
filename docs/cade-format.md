@@ -46,8 +46,11 @@ Ejemplo (contactor `-KM1`, tipo `2001`):
 *1*1*1*1*1*1*0*0*39*108*0*0*-12*-3*18*15*0*0*0*1*0*4*5
 ```
 
-- Cabecera: `*<id>*<tipo>#<designador>##<borne>#<borne>...#`
+- Cabecera: `*<id>*<tipo>#<designador>#<Función>#<borne>#<borne>...#`
 - Geometría: 24 campos numéricos; los primeros suelen ser flags de estado (0/1).
+
+✅ **Campo Función y temporización (verificado en CADe_SIMU V4 con `CADESIMU3.cad`, 2026-12-15).**
+El segundo campo textual después del designador es «Función» (el diálogo de propiedades lo muestra y al escribir `FUNC` el registro pasó de `#T1##A1#` a `#T1#FUNC#A1#`). No es un borne y los bornes empiezan en el campo siguiente. En el layout extendido de 11 textos (10500..10550) ese mismo campo sí es un borne y no hay Función. En las bobinas temporizadas 9004-9007 los dos tokens numéricos finales de la cabecera son escala y valor: `0` = x1 s, `1` = x10 s, `2` = x60 s y `3` = x0,1 s; `*69*9004#T1##A1#A2#0#10####` es 10 × 1 s = 10 s. El contacto temporizado 7007 usa la numeración `55` (común), `56` (NC) y `58` (NO), con la misma regla `n`/`n+1`/`n+3` que `11/12/14`.
 
 ⚠️ Dentro de la geometría, los campos 8-9 son `x,y` y 13-16 son `offset_x, offset_y, ancho, alto`. Consistente en todas las muestras; falta confirmar semántica exacta de los flags.
 
