@@ -28,6 +28,7 @@ import {
 } from '../src/model/project.ts';
 import { createEditor, setFunctionLabel, setTimerSetting, undo } from '../src/editor/state.ts';
 import { templateForPlacement } from '../src/symbols/place.ts';
+import { specOf } from '../src/model/component-spec.ts';
 import { buildNetlist, isTwoThrow, polesOf } from '../src/sim/netlist.ts';
 import { circuitFrom } from '../src/sim/circuit.ts';
 import { simulate, type Circuit } from '../src/sim/solver.ts';
@@ -48,6 +49,9 @@ const project = buildProject(parse(CAD));
 
 const timerRecord = (): CadeRecordModel => project.records.find((r) => r.code === 9004)!;
 const contactRecord = (): CadeRecordModel => project.records.find((r) => r.code === 7007)!;
+
+const timerRaw = (code: number, scale: number, value: number): string =>
+  `*1*${code}#-K1##A1#A2#${scale}#${value}####*1*1*0*0*0*0*0*0*30*30*0*0*-30*-3*9*15*0*0*0*1*0*0*0#`;
 
 test('CADESIMU3: 9004 guarda 0#10 como escala y valor, no como bornes', () => {
   const rec = timerRecord();
@@ -90,6 +94,66 @@ test('setTimerSetting cambia sólo los tokens de temporización y se puede desha
     value: 10,
   });
   assert.equal(setTimerSetting(state, rec.id, { scale: 1, value: 10 }), state, 'mismo valor no genera edición');
+});
+
+test('9005, 9006 y 9007 usan la misma cabecera escala#valor que 9004', () => {
+  for (const code of [9005, 9006, 9007]) {
+    const rec = buildProject(parse(timerRaw(code, 2, 7))).records[0]!;
+    assert.deepEqual(rec.pins, ['A1', 'A2'], `${code}: la temporización no es un borne`);
+    assert.deepEqual(rec.timerSetting, { scale: 2, value: 7 }, `${code}`);
+    assert.equal(timerDelayMs(rec.timerSetting), 7 * 60000, `${code}: 7 × x60 s`);
+  }
+});
+
+test('7020/7021 son contactos con temporización propia en la cabecera (ON/OFF Delay)', () => {
+  assert.equal(specOf(7020).timer, 'on');
+  assert.equal(specOf(7021).timer, 'off');
+  const empty = '*5*7021#-KM2##13#14######*1*1*0*0*0*0*0*0*30*30*0*0*-12*-3*6*15*0*0*0*1*0*15*16#';
+  const blank = buildProject(parse(empty)).records[0]!;
+  assert.deepEqual(blank.pins, ['13', '14']);
+  assert.equal(blank.timerSetting, null, 'el diálogo de CADe admite el valor vacío');
+
+  for (const code of [7020, 7021]) {
+    const raw = templateForPlacement(code)!;
+    const rec = componentsOf(buildProject(parse(raw)))[0]!;
+    assert.deepEqual(rec.pins, ['13', '14']);
+    assert.deepEqual(rec.timerSetting, { scale: 0, value: 10 }, `${code}: default de la paleta`);
+
+    let state = createEditor(raw);
+    state = setTimerSetting(state, rec.id, { scale: 1, value: 7 });
+    const edited = buildProject(parse(state.text)).records.find((r) => r.code === code)!;
+    assert.deepEqual(edited.pins, ['13', '14']);
+    assert.deepEqual(edited.timerSetting, { scale: 1, value: 7 }, `${code}: 7 × x10 s = 70 s`);
+    assert.equal(timerDelayMs(edited.timerSetting), 70000);
+    assert.ok(edited.raw.includes('#13#14#1#7'), `${code}: los tokens van tras los bornes`);
+  }
+});
+
+test('timerPlanOf toma la temporización del contacto 7020 por su designador de aparato', () => {
+  const coildRaw = '*1*9000#-KM1##A1#A2######*1*1*0*0*0*0*0*0*30*30*0*0*-15*-3*9*15*0*0*0*1*0*0*0#';
+  const contactRaw = '*2*7020#-KM1##13#14#1#7####*1*1*0*0*0*0*0*0*30*60*0*0*-12*-3*6*15*0*0*0*1*0*15*16#';
+  const records = buildProject(parse(`CADe_SIMU${coildRaw}${contactRaw}`)).records;
+  const snapshot = {
+    devices: [{ id: '2:0-1', kind: 'contactNO' as const, a: 0, b: 1, part: '-KM1', timer: 'on' as const }],
+    supply: [0, 1] as [number, number],
+  };
+  const result: SimulationResult = {
+    energized: ['-KM1'],
+    closed: [],
+    loads: [],
+    iterations: 1,
+    stable: true,
+    oscillating: null,
+    fault: null,
+    motorDirections: [],
+    flow: { carrying: [], reversed: [] },
+  };
+  const begun = beginRun(emptySimulation(), { documentId: 'doc-a', records });
+  const run = activeRun(begun)!;
+  let state = loadAccepted(begun, { documentId: 'doc-a', token: run.token, revision: 1, snapshot });
+  state = frameAccepted(state, { documentId: 'doc-a', token: run.token, revision: 1, result });
+  assert.deepEqual(timerPlanOf(activeRun(advanceClock(state, 69900))!).timers['-KM1'], { onReady: false, offReady: false });
+  assert.deepEqual(timerPlanOf(activeRun(advanceClock(state, 70000))!).timers['-KM1'], { onReady: true, offReady: false });
 });
 
 test('withTimerSetting no toca una bobina sin slot o un contacto temporizado', () => {

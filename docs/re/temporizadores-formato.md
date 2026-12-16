@@ -8,6 +8,22 @@ CADe_SIMU V4 (Windows) y guardando copias de prueba desde su diálogo de propied
 - El diálogo **Temporizadores** del 9004 T1 muestra Nombre (`T1`), Función (vacío),
   Conexión 1 (`A1`), Conexión 2 (`A2`), checkboxes Visualizar y Temporización con
   valor `10` y escala seleccionada `x 1 Seg`.
+- Los **9005, 9006 y 9007** abren el mismo diálogo **Temporizadores** con las mismas
+  cuatro escalas y valor; el título cambia (`Temporizador a la desconexión`,
+  `Temporizador a la conexión desconexión`, `Temporizador intermitente`) y
+  `Conexión 1/2` son `A1/A2`. Al cambiar el 9006 a `x 10 Seg` y guardar, su
+  cabecera pasó de `#A1#A2#0#10####` a `#A1#A2#1#10####`: misma codificación
+  `escala#valor` que el 9004.
+- Los **7020 `Contactos ON Delay` y 7021 `Contactos OFF Delay`** también abren
+  **Temporizadores**, con `Conexión 1/2 = 13/14`, valor inicialmente **vacío** y
+  las mismas escalas. Al configurar 7020 con `7 × x 10 Seg` guardó
+  `*4*7020#-KM1##13#14#1#7####*`; al configurar 7021 con `4 × x 0,1 Seg` guardó
+  `*6*7021#-KM2##13#14#3#4####*`. El mismo diálogo muestra además `Tipo Imagen`
+  (Símbolo / Imagen 2D / Imagen 3D) y `Tamaño` (Pequeño / Mediano / Grande),
+  exclusivos de estos dos códigos.
+- Los **7004-7015** abren el diálogo genérico **Editar** (Nombre, Función,
+  `Conexión 1..12`), sin bloque Temporización: no guardan tiempo propio; lo
+  toman de la bobina con el mismo designador.
 - En la cabecera del registro, los dos tokens numéricos que siguen a los bornes son
   **escala** y **valor**:
 
@@ -32,8 +48,10 @@ CADe_SIMU V4 (Windows) y guardando copias de prueba desde su diálogo de propied
 ## Cambios hechos en cadeMixo
 
 - **Modelo** (`app/src/model/project.ts`, `component-spec.ts`):
-  - `timerSetting: { scale, value } | null` en las bobinas 9004-9007, sin confundir
-    los tokens con bornes.
+  - `timerSetting: { scale, value } | null` en las bobinas 9004-9007 y en los
+    contactos 7020/7021 (`timerSlot: true`), sin confundir los tokens con bornes.
+  - `7020` = contacto NO `timer: 'on'`; `7021` = contacto NO `timer: 'off'`; los
+    7004-7015 siguen sin slot de tiempo y heredan el de su bobina.
   - `functionLabel`, `functionField` y `functionVisible` (`geometría[20]`).
   - `withTimerSetting` (actualiza o inserta los dos tokens sin tocar bornes/geometría),
     `withFunctionLabel` y `withFunctionVisible`.
@@ -50,8 +68,19 @@ CADe_SIMU V4 (Windows) y guardando copias de prueba desde su diálogo de propied
 - **Netlist** (`app/src/sim/netlist.ts`): el conmutado de tres bornes reconoce
   `55/56/58` además de `11/12/14`, así el 7007 T1 produce `contactNC` + `contactNO`
   temporizados.
-- **Paleta** (`app/src/symbols/place.ts`): el 9004 sintetizado nace con `0#10`.
-- **Docs** (`docs/cade-format.md`) y test nuevo `app/test/timer-setting.test.ts`.
+- **Paleta** (`app/src/symbols/place.ts`): los 9004-9007 y 7020/7021 sintetizados
+  nacen con `0#10`.
+- **Docs** (`docs/cade-format.md`) y tests en `app/test/timer-setting.test.ts` y
+  `app/test/component-spec.test.ts`.
+
+## Pendiente de verificar
+
+- Comportamiento real del **9007 intermitente** en CADe (ciclo/período) frente al
+  `timer: 'both'` actual, compartido con el 9006.
+- Semántica exacta de **7020/7021** en simulación (se asumió contacto NO del
+  aparato con el mismo designador; falta confirmarlo con un circuito en CADe).
+- `Tipo Imagen` y `Tamaño` de 7020/7021 (opciones visuales del diálogo) y el
+  dibujo real de estos dos códigos, hoy fuera de cadeMixo.
 - **Fixture** `app/test/fixtures/CADESIMU3.cad` (sin modificar su contenido).
 
 ## Verificación

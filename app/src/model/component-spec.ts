@@ -49,6 +49,12 @@ export interface ComponentSpec {
   protection: boolean;
   /** modo de retardo, si el aparato es temporizado */
   timer?: 'on' | 'off' | 'both';
+  /**
+   * El registro guarda su propia temporización (escala y valor) en la cabecera.
+   * Son las bobinas 9004-9007 y los contactos 7020/7021; los contactos
+   * temporizados 7004-7015 no la llevan y heredan la de su bobina por nombre.
+   */
+  timerSlot?: boolean;
   /** bobina biestable: mantiene su estado tras desenergizarse */
   latching?: boolean;
   /**
@@ -164,10 +170,16 @@ function buildTable(): Readonly<Record<number, ComponentSpec>> {
   one(9003, { kind: 'coil', rest: 'open', pressable: false, protection: false });
   one(9001, { kind: 'coil', rest: 'open', pressable: false, protection: false, latching: true });
   one(7018, { kind: 'coil', rest: 'open', pressable: false, protection: false });
-  one(9004, { kind: 'coil', rest: 'open', pressable: false, protection: false, timer: 'on' });
-  one(9005, { kind: 'coil', rest: 'open', pressable: false, protection: false, timer: 'off' });
-  one(9006, { kind: 'coil', rest: 'open', pressable: false, protection: false, timer: 'both' });
-  one(9007, { kind: 'coil', rest: 'open', pressable: false, protection: false, timer: 'both' });
+  one(9004, { kind: 'coil', rest: 'open', pressable: false, protection: false, timer: 'on', timerSlot: true });
+  one(9005, { kind: 'coil', rest: 'open', pressable: false, protection: false, timer: 'off', timerSlot: true });
+  one(9006, { kind: 'coil', rest: 'open', pressable: false, protection: false, timer: 'both', timerSlot: true });
+  one(9007, { kind: 'coil', rest: 'open', pressable: false, protection: false, timer: 'both', timerSlot: true });
+
+  // Contactos temporizados con su propia temporización en la cabecera (diálogo
+  // «Temporizadores» de CADe con valor/escala): 7020 ON Delay y 7021 OFF Delay.
+  // No son 7004-7015: aquellos no guardan tiempo y comparten el de su bobina.
+  one(7020, { kind: 'contact', rest: 'open', pressable: false, protection: false, timer: 'on', timerSlot: true });
+  one(7021, { kind: 'contact', rest: 'open', pressable: false, protection: false, timer: 'off', timerSlot: true });
 
   return table;
 }
@@ -292,17 +304,17 @@ export function hasColorSlot(code: number): boolean {
 }
 
 /**
- * Bobina temporizada con temporización guardada en la cabecera (9004-9007).
+ * Aparato con temporización guardada en la cabecera (9004-9007, 7020, 7021).
  *
  * CADe_SIMU escribe dos tokens numéricos después de los bornes: el índice de
  * escala (`0` x1 s, `1` x10 s, `2` x60 s, `3` x0,1 s) y el valor. Verificado
- * abriendo y guardando `CADESIMU3.cad` en CADe_SIMU V4: cambiar la escala en el
- * diálogo «Temporizadores» cambia sólo el primer token (`0` -> `1` -> `2` ->
- * `3`) y el valor edita el segundo (`10`).
+ * abriendo y guardando desde el diálogo «Temporizadores» de CADe_SIMU V4 sobre
+ * `CADESIMU3.cad` (9004) y sobre probes con 9006, 7020 y 7021: cambiar la
+ * escala cambia sólo el primer token y el valor edita el segundo. Los 7020/7021
+ * admiten además el valor vacío (sin tokens) hasta que se configura.
  */
 export function hasTimerSlot(code: number): boolean {
-  const spec = specOf(code);
-  return spec.kind === 'coil' && spec.timer !== undefined;
+  return specOf(code).timerSlot ?? false;
 }
 
 /** Protecciones que el usuario puede abrir/disparar en simulación. */

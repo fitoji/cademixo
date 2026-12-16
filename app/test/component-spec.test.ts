@@ -9,6 +9,7 @@ import {
   isMomentary,
   restStateOf,
   timerOf,
+  hasTimerSlot,
   type SimKind,
 } from '../src/model/component-spec.ts';
 import { CATALOG_CODES } from '../src/symbols/catalog.ts';
@@ -40,10 +41,19 @@ test('bobinas: monoestable, biestable y la de contactor', () => {
 test('bobinas temporizadas 9004-9007 llevan su modo de temporizador', () => {
   // Antes el TIMER_COIL de visual esperaba `timerReady` pero el Device nunca
   // llevaba `timer`. Ahora la bobina declara su modo (S: 9004-9007).
-  assert.deepEqual(specOf(9004), { kind: 'coil', rest: 'open', pressable: false, protection: false, timer: 'on' });
-  assert.deepEqual(specOf(9005), { kind: 'coil', rest: 'open', pressable: false, protection: false, timer: 'off' });
-  assert.deepEqual(specOf(9006), { kind: 'coil', rest: 'open', pressable: false, protection: false, timer: 'both' });
-  assert.deepEqual(specOf(9007), { kind: 'coil', rest: 'open', pressable: false, protection: false, timer: 'both' });
+  assert.deepEqual(specOf(9004), { kind: 'coil', rest: 'open', pressable: false, protection: false, timer: 'on', timerSlot: true });
+  assert.deepEqual(specOf(9005), { kind: 'coil', rest: 'open', pressable: false, protection: false, timer: 'off', timerSlot: true });
+  assert.deepEqual(specOf(9006), { kind: 'coil', rest: 'open', pressable: false, protection: false, timer: 'both', timerSlot: true });
+  assert.deepEqual(specOf(9007), { kind: 'coil', rest: 'open', pressable: false, protection: false, timer: 'both', timerSlot: true });
+});
+
+test('7020/7021 son contactos temporizados con su propia temporización en cabecera', () => {
+  assert.deepEqual(specOf(7020), { kind: 'contact', rest: 'open', pressable: false, protection: false, timer: 'on', timerSlot: true });
+  assert.deepEqual(specOf(7021), { kind: 'contact', rest: 'open', pressable: false, protection: false, timer: 'off', timerSlot: true });
+  assert.equal(hasTimerSlot(7020), true);
+  assert.equal(hasTimerSlot(7021), true);
+  assert.equal(hasTimerSlot(9005), true);
+  assert.equal(hasTimerSlot(7007), false, 'los 7004-7015 heredan el tiempo de su bobina');
 });
 
 test('contactos: auxiliares, de potencia y los que el solver ignoraba', () => {
